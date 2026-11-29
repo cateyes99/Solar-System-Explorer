@@ -49,6 +49,41 @@ export function seaLevelDrop(seaLevel: number): number {
 }
 
 /**
+ * How far outside the ideal sea-level sphere the transparent water mesh is drawn.
+ *
+ * The seafloor's bathymetry is zero at the coast, so a water sphere sitting
+ * exactly at sea level would be coplanar with the flat shelf (and with the whole
+ * floor at 0% seafloor relief). A 1e-5 lift (about 64 m at Earth's real radius,
+ * far below a pixel on the exaggerated globe) keeps the water in front of that
+ * zero-depth floor. It is the day-map coverage mask, not a recessed water
+ * sphere, that keeps the sea ice and the day map's land-side coastal strip out
+ * of the water coverage.
+ */
+export const WATER_SURFACE_LIFT = 1e-5
+
+/** The live sea level and surface radius of the layered ocean, in object units. */
+export interface WaterSurfaceState {
+  /** Filled-depth fraction removed by the Sea Level slider. */
+  drop: number
+  /** The water sphere's radius: 1 at full sea level, smaller as it drains. */
+  radius: number
+}
+
+/**
+ * The one place the layered water sphere's radius and its shader drop are
+ * derived. `Ocean.tsx` scales the mesh by `radius` and writes `drop` to its
+ * fragment shader, so the geometry and the shader can never disagree.
+ */
+export function waterSurfaceState(
+  maxDepthRadius: number,
+  deepestFraction: number,
+  seaLevel: number,
+): WaterSurfaceState {
+  const drop = maxDepthRadius > 0 ? seaLevelDrop(seaLevel) * deepestFraction : 0
+  return { drop, radius: (1 - drop * maxDepthRadius) * (1 + WATER_SURFACE_LIFT) }
+}
+
+/**
  * Inverts the depth field's curve encoding: a stored texel (0…255) back to a
  * 0…1 depth fraction (0 = sea level, 1 = the deepest point).
  *

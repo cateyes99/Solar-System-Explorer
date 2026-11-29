@@ -30,6 +30,7 @@ import {
 import {
   MOUNTAIN_SHEEN_FRAGMENT_PARS,
   MOUNTAIN_SHEEN_ROUGHNESS,
+  SEAFLOOR_COAST_CLIP,
   SEAFLOOR_COLOR_BLEND,
   SEAFLOOR_FRAGMENT_PARS,
   SEAFLOOR_NORMAL_BUMP,
@@ -318,6 +319,7 @@ export function Planet({
             state.earthSeawaterOpacity,
           ),
           enabled: hasTexture(visuals.seafloor.bathymetryMapId),
+          layeredWater: seawaterModeFor(state.earthSeawaterMode).layeredWater,
         }
       : null
     return createTerrainUniforms(
@@ -388,7 +390,10 @@ export function Planet({
             '#include <normal_pars_fragment>',
             `#include <normal_pars_fragment>\n${SEAFLOOR_FRAGMENT_PARS}\n${MOUNTAIN_SHEEN_FRAGMENT_PARS}`,
           )
-          .replace('#include <map_fragment>', `#include <map_fragment>\n${SEAFLOOR_COLOR_BLEND}`)
+          .replace(
+            '#include <map_fragment>',
+            `${SEAFLOOR_COAST_CLIP}\n#include <map_fragment>\n${SEAFLOOR_COLOR_BLEND}`,
+          )
           .replace(
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>\n${MOUNTAIN_SHEEN_ROUGHNESS}\n${SEAFLOOR_ROUGHNESS_BLEND}`,
@@ -407,6 +412,23 @@ export function Planet({
     return material
   }, [visuals, terrainUniforms])
 
+  /**
+   * A complete, opaque seafloor-only shell rendered behind the relief in
+   * Volumetric mode. The relief pass discards the sea-side fins that would
+   * pierce the separate water mesh; this backing fills those pixels with the
+   * actual bathymetry-displaced floor instead of a sea-level patch, so the
+   * clip can never open a hole. The clone shares every texture and uniform with
+   * the surface material; only the `SEAFLOOR_BACKING` define changes the vertex
+   * shader. Surface mode never renders or compiles it.
+   */
+  const coastBackingMaterial = useMemo(() => {
+    if (!visuals.terrain || !terrainUniforms || !seawaterMode.layeredWater) return null
+    const material = surfaceMaterial.clone()
+    material.onBeforeCompile = surfaceMaterial.onBeforeCompile
+    material.defines = { ...(material.defines ?? {}), SEAFLOOR_BACKING: '' }
+    return material
+  }, [surfaceMaterial, visuals.terrain, terrainUniforms, seawaterMode.layeredWater])
+
   // Relief is a live uniform, so moving the slider — or the scale preset, which
   // changes how large the planet is drawn — retunes the mountains without
   // rebuilding (and recompiling) the surface material.
@@ -415,7 +437,8 @@ export function Planet({
     terrainUniforms.uniforms.uTerrainScale.value = terrain.scale
     terrainUniforms.uniforms.uTerrainBias.value = terrain.bias
     surfaceMaterial.bumpScale = bumpScale
-  }, [surfaceMaterial, terrain, terrainUniforms, bumpScale])
+    if (coastBackingMaterial) coastBackingMaterial.bumpScale = bumpScale
+  }, [surfaceMaterial, coastBackingMaterial, terrain, terrainUniforms, bumpScale])
 
   // The seafloor-relief dial and the shared seawater slider are live uniforms
   // too: dragging either — or switching ocean mode — is a couple of number
@@ -425,12 +448,20 @@ export function Planet({
     if (!terrainUniforms || !visuals.seafloor || !seafloorFloor) return
     const { uniforms } = terrainUniforms
     uniforms.uSeawaterOpacity.value = seafloorOpacity
+    uniforms.uLayeredWater.value = seawaterMode.layeredWater ? 1 : 0
     uniforms.uSeafloorScale.value = seafloorFloor.maxDepthRadius
     // Like the land's `material.bumpScale`, the seafloor's bump strength is the
     // object-space depth scaled by the planet's drawn radius.
     uniforms.uSeafloorBumpScale.value = radius * seafloorFloor.maxDepthRadius
     uniforms.uBathyEnabled.value = hasTexture(visuals.seafloor.bathymetryMapId) ? 1 : 0
-  }, [terrainUniforms, visuals.seafloor, seafloorFloor, seafloorOpacity, radius])
+  }, [
+    terrainUniforms,
+    visuals.seafloor,
+    seafloorFloor,
+    seafloorOpacity,
+    seawaterMode.layeredWater,
+    radius,
+  ])
 
   // The "Mountain Sheen" switch is a live uniform as well, so flipping it is one
   // number write and never a material rebuild or shader recompile.
@@ -445,6 +476,7 @@ export function Planet({
   }, [radius, visuals.focusRingScale])
 
   useEffect(() => () => surfaceMaterial.dispose(), [surfaceMaterial])
+  useEffect(() => () => coastBackingMaterial?.dispose(), [coastBackingMaterial])
   useEffect(() => () => focusRingGeometry.dispose(), [focusRingGeometry])
 
   // The camera controller and the HUD look planets up by id.
@@ -545,6 +577,7 @@ export function Planet({
     const highlightTarget = isHovered ? 0.2 : 0
     highlight.current += (highlightTarget - highlight.current) * Math.min(1, step * 8)
     surfaceMaterial.emissiveIntensity = highlight.current
+    if (coastBackingMaterial) coastBackingMaterial.emissiveIntensity = highlight.current
 
     // The marker is a distance cue: it answers "this world is selected" while the
     // world is a distant disc. It lies flat in the ecliptic, so on the way in its
@@ -582,6 +615,22 @@ export function Planet({
     <group ref={orbitRef}>
       <group ref={tiltRef} rotation={[0, 0, body.axialTiltDeg * (Math.PI / 180)]}>
         <group ref={spinRef} scale={flattenScale}>
+          {/* Volumetric only: a complete seafloor-only shell behind the relief.
+              It fills the pixels the coast clip removes, so the clip can cut a
+              sea-side fin without ever opening a hole into the globe. */}
+          {seawaterMode.layeredWater &&
+          coastBackingMaterial &&
+          visuals.seafloor &&
+          hasTexture(visuals.seafloor.bathymetryMapId) ? (
+            <mesh
+              geometry={sphereGeometry}
+              material={coastBackingMaterial}
+              scale={radius}
+              renderOrder={-1}
+              raycast={() => null}
+            />
+          ) : null}
+
           <mesh
             ref={surfaceMeshRef}
             geometry={sphereGeometry}
@@ -611,6 +660,7 @@ export function Planet({
           {seawaterMode.layeredWater &&
           visuals.water &&
           visuals.seafloor &&
+          terrainUniforms &&
           hasTexture(visuals.seafloor.bathymetryMapId) ? (
             <Ocean
               geometry={sphereGeometry}
@@ -618,6 +668,8 @@ export function Planet({
               visuals={visuals.water}
               bathymetry={getTexture(visuals.seafloor.bathymetryMapId)}
               waterMask={getTexture('earthRoughness')}
+              heightMap={terrainUniforms.map}
+              seaLevelTexel={visuals.terrain?.seaLevelTexel ?? 0}
               depthExponent={visuals.seafloor.depthExponent}
               uvOffset={visuals.textureOffsetU}
               maxDepthRadius={seafloorFloor?.maxDepthRadius ?? 0}

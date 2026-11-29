@@ -1,11 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  WATER_SURFACE_LIFT,
   depthFraction,
   depthMeters,
   seaLevelDrop,
   seafloorDepthRadius,
   seawaterVisibility,
+  waterSurfaceState,
 } from '../src/utils/seawater.ts'
 
 /**
@@ -79,4 +81,27 @@ test('the seafloor sinks further as its relief grows, and not at all at zero', (
   // The true 11 km is ~0.17% of Earth's radius; 160× of it is a clearly visible
   // but bounded fraction of the globe.
   assert.ok(full > 0.1 && full < 0.4)
+})
+
+test('a full sea leaves the layered water just outside its ideal radius', () => {
+  const state = waterSurfaceState(0.2, 0.961, 1)
+  assert.equal(state.drop, 0)
+  assert.equal(state.radius, 1 + WATER_SURFACE_LIFT)
+})
+
+test('the layered water radius follows the same drop as its shader', () => {
+  const deepest = 0.961
+  const maxDepth = 0.2
+  const state = waterSurfaceState(maxDepth, deepest, 0.25)
+  const expectedDrop = seaLevelDrop(0.25) * deepest
+  assert.ok(Math.abs(state.drop - expectedDrop) < 1e-12)
+  assert.ok(
+    Math.abs(state.radius - (1 - expectedDrop * maxDepth) * (1 + WATER_SURFACE_LIFT)) < 1e-12,
+  )
+})
+
+test('no bathymetry leaves the water at its ideal radius, with no drop', () => {
+  const state = waterSurfaceState(0, 0, 0.5)
+  assert.equal(state.drop, 0)
+  assert.equal(state.radius, 1 + WATER_SURFACE_LIFT)
 })

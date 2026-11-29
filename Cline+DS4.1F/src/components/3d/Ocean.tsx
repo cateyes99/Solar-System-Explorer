@@ -5,7 +5,7 @@ import type { BufferGeometry, Mesh, Texture, Vector3 } from 'three'
 import { oceanColourFor } from '../../data/oceanColours'
 import type { WaterVisuals } from '../../data/visuals'
 import { getTexture } from '../../utils/textures'
-import { seaLevelDrop } from '../../utils/seawater'
+import { waterSurfaceState } from '../../utils/seawater'
 import { rippleParams, spectralWaveParams } from '../../utils/waves'
 import { useSimulationStore } from '../../store/simulationStore'
 import {
@@ -42,8 +42,12 @@ interface OceanProps {
   visuals: WaterVisuals
   /** The seafloor's depth field, for Beer's law. */
   bathymetry: Texture
-  /** The ocean roughness map, whose red channel is the water mask. */
+  /** The ocean roughness map, whose red channel is the day-map water mask. */
   waterMask: Texture
+  /** The elevation model's height map: the one authority for the waterline. */
+  heightMap: Texture
+  /** The height-map texel that means sea level. */
+  seaLevelTexel: number
   depthExponent: number
   uvOffset: number
   /**
@@ -73,7 +77,7 @@ interface OceanProps {
   sunPosition: Vector3
 }
 
-export function Ocean({ radius, geometry, visuals, bathymetry, waterMask, depthExponent, uvOffset, maxDepthRadius, deepestFraction, reducedMotion, sunPosition }: OceanProps) {
+export function Ocean({ radius, geometry, visuals, bathymetry, waterMask, heightMap, seaLevelTexel, depthExponent, uvOffset, maxDepthRadius, deepestFraction, reducedMotion, sunPosition }: OceanProps) {
   const meshRef = useRef<Mesh>(null)
   const opacity = useSimulationStore((state) => state.earthSeawaterOpacity)
   const seaLevel = useSimulationStore((state) => state.earthSeaLevel)
@@ -84,8 +88,9 @@ export function Ocean({ radius, geometry, visuals, bathymetry, waterMask, depthE
    * always agree on where the sea is. A flat sea has nothing to drain, so the
    * control is inert when there is no depth.
    */
-  const drop = maxDepthRadius > 0 ? seaLevelDrop(seaLevel) * deepestFraction : 0
-  const surfaceScale = radius * (1 - drop * maxDepthRadius)
+  const surface = waterSurfaceState(maxDepthRadius, deepestFraction, seaLevel)
+  const drop = surface.drop
+  const surfaceScale = radius * surface.radius
 
   /**
    * The tiling ripple map of the "ripples" style. It is attached to the material
@@ -111,19 +116,22 @@ export function Ocean({ radius, geometry, visuals, bathymetry, waterMask, depthE
         visuals,
         waterMask,
         bathymetry,
+        heightMap,
+        seaLevelTexel,
         depthExponent,
         uvOffset,
         opacity: useSimulationStore.getState().earthSeawaterOpacity,
         // Initialised once; `useFrame` below keeps it (and the opacity) live, so
         // dragging either slider never rebuilds the material.
-        seaLevelDrop:
-          maxDepthRadius > 0
-            ? seaLevelDrop(useSimulationStore.getState().earthSeaLevel) * deepestFraction
-            : 0,
+        seaLevelDrop: waterSurfaceState(
+          maxDepthRadius,
+          deepestFraction,
+          useSimulationStore.getState().earthSeaLevel,
+        ).drop,
         // The active body colour; `useFrame` keeps it live as the switcher moves.
         colour: oceanColourFor(useSimulationStore.getState().earthOceanColour),
       }),
-    [visuals, waterMask, bathymetry, depthExponent, uvOffset],
+    [visuals, waterMask, bathymetry, heightMap, seaLevelTexel, depthExponent, uvOffset, maxDepthRadius, deepestFraction],
   )
 
   const material = useMemo(() => {

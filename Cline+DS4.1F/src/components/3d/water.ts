@@ -2,6 +2,7 @@ import { Color, Vector2, Vector3 } from 'three'
 import type { Texture } from 'three'
 import type { OceanColour } from '../../data/oceanColours'
 import type { WaterVisuals } from '../../data/visuals'
+import { COAST_WATER_GLSL, COAST_WATER_PARS, TERRAIN_COAST_BAND_TEXELS } from './terrain'
 
 /**
  * The ocean surface's shader plumbing.
@@ -45,6 +46,11 @@ export interface WaterUniforms {
     uBathyMap: { value: Texture }
     uSeafloorExponent: { value: number }
     uUvOffset: { value: number }
+    /** The elevation model's height map: the one authority for the waterline. */
+    uTerrainMap: { value: Texture }
+    uSeaLevelTexel: { value: number }
+    uTerrainTexel: { value: Vector2 }
+    uCoastBandTexels: { value: number }
     uWaterAlpha: { value: number }
     /**
      * How far the sea surface has dropped, as a fraction of the ocean's full
@@ -219,6 +225,10 @@ export interface WaterBinding {
   waterMask: Texture
   /** The depth field, for Beer's law. */
   bathymetry: Texture
+  /** The elevation model's height map; its sea-level contour is the waterline. */
+  heightMap: Texture
+  /** The height-map texel that means sea level. */
+  seaLevelTexel: number
   depthExponent: number
   uvOffset: number
   /** The seawater-opacity slider, 0…1. */
@@ -245,12 +255,21 @@ export function waterAlpha(opacity: number, revealGamma: number): number {
 }
 
 export function createWaterUniforms(binding: WaterBinding): WaterUniforms {
+  const image = binding.heightMap.image as
+    | { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number }
+    | undefined
+  const mapWidth = image?.naturalWidth ?? image?.width ?? 2048
+  const mapHeight = image?.naturalHeight ?? image?.height ?? 1024
   return {
     uniforms: {
       uWaterMask: { value: binding.waterMask },
       uBathyMap: { value: binding.bathymetry },
       uSeafloorExponent: { value: binding.depthExponent },
       uUvOffset: { value: binding.uvOffset },
+      uTerrainMap: { value: binding.heightMap },
+      uSeaLevelTexel: { value: binding.seaLevelTexel },
+      uTerrainTexel: { value: new Vector2(1 / mapWidth, 1 / mapHeight) },
+      uCoastBandTexels: { value: TERRAIN_COAST_BAND_TEXELS },
       uWaterAlpha: { value: waterAlpha(binding.opacity, binding.visuals.revealGamma) },
       uSeaLevelDrop: { value: binding.seaLevelDrop },
       uWaterAbsorption: { value: new Vector3(...binding.colour.absorption) },
@@ -359,6 +378,8 @@ vWaterWorldNormal = normalize(mat3(modelMatrix) * normal);
 `
 
 export const WATER_FRAGMENT_PARS = /* glsl */ `
+${COAST_WATER_PARS}
+${COAST_WATER_GLSL}
 uniform sampler2D uWaterMask;
 uniform sampler2D uBathyMap;
 uniform float uSeafloorExponent;
@@ -531,13 +552,25 @@ export const WATER_FRAGMENT_BODY = /* glsl */ `
 {
   vec2 seaUv = vSeaUv + vec2(uUvOffset, 0.0);
   float waterMask = texture2D(uWaterMask, seaUv).r;
-  if (waterMask * uWaterAlpha < 0.004) discard;
+  // The elevation model is the geometry authority; the day-map mask still keeps
+  // the sea ice and the day map's land-side coastal strip out of the water. The
+  // combination means the waterline follows the terrain without painting water
+  // over the ice that the elevation model cannot distinguish from sea level.
+  float coastWater = heightWaterAt(seaUv) * waterMask;
+  if (coastWater * uWaterAlpha < 0.004) discard;
   // The depth fraction under this pixel, minus how far the surface has dropped:
   // 0 exactly at the waterline, 1 where the column is still at full depth.
-  float waterDepth = pow(texture2D(uBathyMap, seaUv).r, uSeafloorExponent) - uSeaLevelDrop;
+  float fullDepth = pow(texture2D(uBathyMap, seaUv).r, uSeafloorExponent);
+  float waterDepth = fullDepth - uSeaLevelDrop;
   // Above the waterline the floor is exposed; the opaque seafloor mesh already
-  // covers these pixels, so the water steps aside.
-  if (waterDepth <= 0.0) discard;
+  // covers these pixels, so the water steps aside. At a full sea, the zero-depth
+  // coastal floor can still be coplanar with the water; let the water cover that
+  // thin floor rather than exposing a dry gap. Lowering the sea still exposes
+  // the shelf as before.
+  if (waterDepth <= 0.0) {
+    if (!(uSeaLevelDrop <= 0.0 && coastWater > 0.5)) discard;
+    waterDepth = 0.0001;
+  }
   // The water's colour. For a tinted preset the day map's ocean is recoloured:
   // its *hue* is the day map's own blue, which the preset replaces. Its
   // *brightness* is dropped almost entirely — the day map's shading *is* the
@@ -558,7 +591,14 @@ export const WATER_FRAGMENT_BODY = /* glsl */ `
   // untouched, which is what uWaterRecolour selects.
   vec3 recoloured = mix(uWaterShallowTint, uWaterDeepTint, depthFade) * texture;
   diffuseColor.rgb = mix(diffuseColor.rgb, recoloured, uWaterRecolour);
-  diffuseColor.a = waterMask * uWaterAlpha;
+  // Around the heightfield-water / day-map-land side of the soft mask edge, the
+  // day-map colour under the water would read as a green shore. Paint that
+  // narrow fringe with a shallow-water blue instead. For natural (no preset
+  // tint) the sky colour is a reliable existing blue to fall back on.
+  float coastStrip = clamp(heightWaterAt(seaUv) * (1.0 - waterMask), 0.0, 1.0);
+  vec3 coastBlue = mix(uWaterSky * 0.28, uWaterShallowTint, uWaterRecolour);
+  diffuseColor.rgb = mix(diffuseColor.rgb, coastBlue, coastStrip * 0.75);
+  diffuseColor.a = coastWater * uWaterAlpha;
   // The coastal surf: a soft band on the *water* side of the shore, gated to the
   // shallows, brightened by an animated foam term. It is invisible in a gentle
   // sea and only appears as the "Wave intensity" slider is raised (see
