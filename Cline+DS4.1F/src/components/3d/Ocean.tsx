@@ -131,7 +131,11 @@ export function Ocean({ radius, geometry, visuals, bathymetry, waterMask, height
         // The active body colour; `useFrame` keeps it live as the switcher moves.
         colour: oceanColourFor(useSimulationStore.getState().earthOceanColour),
       }),
-    [visuals, waterMask, bathymetry, heightMap, seaLevelTexel, depthExponent, uvOffset, maxDepthRadius, deepestFraction],
+    // Deliberately not `maxDepthRadius`/`deepestFraction`: those change on every
+    // seafloor-relief step, and recreating the water uniforms would recreate the
+    // material and recompile the shader. The live drop is written by `useFrame`;
+    // the mesh scale above is a render-time prop.
+    [visuals, waterMask, bathymetry, heightMap, seaLevelTexel, depthExponent, uvOffset],
   )
 
   const material = useMemo(() => {
@@ -150,6 +154,12 @@ export function Ocean({ radius, geometry, visuals, bathymetry, waterMask, height
       normalMap,
       transparent: true,
       depthWrite: false,
+      // The water sits exactly at mean sea level, and the zero-depth seafloor
+      // is the same sphere. Bias the water toward the camera in the depth test
+      // so the opaque floor cannot poke through it along triangle edges.
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     })
     if (visuals.ripple) {
       water.normalScale.set(visuals.ripple.normalScale, visuals.ripple.normalScale)

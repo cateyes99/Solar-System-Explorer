@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  WATER_SURFACE_LIFT,
   depthFraction,
   depthMeters,
   seaLevelDrop,
@@ -83,10 +82,10 @@ test('the seafloor sinks further as its relief grows, and not at all at zero', (
   assert.ok(full > 0.1 && full < 0.4)
 })
 
-test('a full sea leaves the layered water just outside its ideal radius', () => {
+test('a full sea leaves the layered water at its ideal radius', () => {
   const state = waterSurfaceState(0.2, 0.961, 1)
   assert.equal(state.drop, 0)
-  assert.equal(state.radius, 1 + WATER_SURFACE_LIFT)
+  assert.equal(state.radius, 1)
 })
 
 test('the layered water radius follows the same drop as its shader', () => {
@@ -95,13 +94,11 @@ test('the layered water radius follows the same drop as its shader', () => {
   const state = waterSurfaceState(maxDepth, deepest, 0.25)
   const expectedDrop = seaLevelDrop(0.25) * deepest
   assert.ok(Math.abs(state.drop - expectedDrop) < 1e-12)
-  assert.ok(
-    Math.abs(state.radius - (1 - expectedDrop * maxDepth) * (1 + WATER_SURFACE_LIFT)) < 1e-12,
-  )
+  assert.ok(Math.abs(state.radius - (1 - expectedDrop * maxDepth)) < 1e-12)
 })
 
 test('no bathymetry leaves the water at its ideal radius, with no drop', () => {
   const state = waterSurfaceState(0, 0, 0.5)
   assert.equal(state.drop, 0)
-  assert.equal(state.radius, 1 + WATER_SURFACE_LIFT)
+  assert.equal(state.radius, 1)
 })

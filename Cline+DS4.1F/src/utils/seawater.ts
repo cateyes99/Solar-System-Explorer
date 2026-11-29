@@ -48,19 +48,6 @@ export function seaLevelDrop(seaLevel: number): number {
   return 1 - clamp01(seaLevel)
 }
 
-/**
- * How far outside the ideal sea-level sphere the transparent water mesh is drawn.
- *
- * The seafloor's bathymetry is zero at the coast, so a water sphere sitting
- * exactly at sea level would be coplanar with the flat shelf (and with the whole
- * floor at 0% seafloor relief). A 1e-5 lift (about 64 m at Earth's real radius,
- * far below a pixel on the exaggerated globe) keeps the water in front of that
- * zero-depth floor. It is the day-map coverage mask, not a recessed water
- * sphere, that keeps the sea ice and the day map's land-side coastal strip out
- * of the water coverage.
- */
-export const WATER_SURFACE_LIFT = 1e-5
-
 /** The live sea level and surface radius of the layered ocean, in object units. */
 export interface WaterSurfaceState {
   /** Filled-depth fraction removed by the Sea Level slider. */
@@ -73,6 +60,11 @@ export interface WaterSurfaceState {
  * The one place the layered water sphere's radius and its shader drop are
  * derived. `Ocean.tsx` scales the mesh by `radius` and writes `drop` to its
  * fragment shader, so the geometry and the shader can never disagree.
+ *
+ * The water sits exactly on the mean sea-level sphere. The coast-conforming mesh
+ * puts its seafloor at that same radius at the contour, and the transparent
+ * water is drawn after the opaque floor with an equal-depth test, so there is no
+ * need for a geometric lift or a backing offset.
  */
 export function waterSurfaceState(
   maxDepthRadius: number,
@@ -80,7 +72,7 @@ export function waterSurfaceState(
   seaLevel: number,
 ): WaterSurfaceState {
   const drop = maxDepthRadius > 0 ? seaLevelDrop(seaLevel) * deepestFraction : 0
-  return { drop, radius: (1 - drop * maxDepthRadius) * (1 + WATER_SURFACE_LIFT) }
+  return { drop, radius: 1 - drop * maxDepthRadius }
 }
 
 /**

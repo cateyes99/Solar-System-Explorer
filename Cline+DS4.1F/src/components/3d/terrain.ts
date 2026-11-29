@@ -66,6 +66,18 @@ float heightWaterAt(vec2 mapUv) {
   // water (a centred smoothstep would classify the ocean itself as half water).
   return 1.0 - smoothstep(uSeaLevelTexel, uSeaLevelTexel + band, height);
 }
+
+// How much a day-map colour is ice rather than land or water. Ice is bright and
+// nearly neutral; land is coloured and the ocean is blue. The height map cannot
+// tell ice from sea level because both sit at the same elevation, so the day
+// map remains the ice authority. This only decides whether water is drawn and
+// whether the seafloor ramp/exposed slope is painted; it never moves geometry.
+float dayIceAt(vec3 dayColor) {
+  float maxC = max(dayColor.r, max(dayColor.g, dayColor.b));
+  float minC = min(dayColor.r, min(dayColor.g, dayColor.b));
+  float saturation = maxC > 0.0 ? (maxC - minC) / maxC : 0.0;
+  return smoothstep(0.45, 0.75, maxC) * (1.0 - smoothstep(0.06, 0.16, saturation));
+}
 `
 
 export interface TerrainRelief {
@@ -151,12 +163,6 @@ export interface TerrainUniforms {
     uSeaLevelTexel: { value: number }
     /** The soft half-width of the heightfield waterline, in height-map texels. */
     uCoastBandTexels: { value: number }
-    /**
-     * 1 only in Volumetric mode, where a separate sea-level water mesh covers
-     * the drained surface. The relief pass uses it to clip only the sea-side
-     * fins that would pierce that mesh; Surface mode keeps the original surface.
-     */
-    uLayeredWater: { value: number }
     /* Seafloor (Earth only; inert while uBathyEnabled is 0) */
     uBathyMap: { value: Texture }
     uWaterMask: { value: Texture }
@@ -207,8 +213,6 @@ export interface SeafloorBinding {
   opacity: number
   /** 1 when a real bathymetry map loaded, 0 when it is missing (feature off). */
   enabled: boolean
-  /** Whether a separate sea-level water mesh is drawn over the drained surface. */
-  layeredWater: boolean
 }
 
 export function createTerrainUniforms(
@@ -239,7 +243,6 @@ export function createTerrainUniforms(
       uTerrainTexel: { value: new Vector2(1 / mapWidth, 1 / mapHeight) },
       uSeaLevelTexel: { value: terrain.seaLevelTexel },
       uCoastBandTexels: { value: TERRAIN_COAST_BAND_TEXELS },
-      uLayeredWater: { value: seafloor?.layeredWater ? 1 : 0 },
       uBathyMap: { value: seafloor?.maps.bathymetry ?? map },
       uWaterMask: { value: seafloor?.maps.waterMask ?? map },
       uSeafloorRamp: { value: seafloor?.maps.ramp ?? map },
@@ -277,17 +280,14 @@ ${COAST_WATER_GLSL}
  * field, exactly as the map says. Sea level has a scale of zero, so the oceans
  * stay on the mean radius and only land moves.
  *
- * The formula is deliberately untouched: the fixes for the coastal blades live
- * in the waterline classification and the Volumetric clip, never in an average
- * or taper of the elevation data. The backing pass defines `SEAFLOOR_BACKING`
- * so that it can be a seafloor-only shell behind the relief.
+ * The formula is deliberately untouched: the coast-conforming geometry does the
+ * cutting, never an average or taper of the elevation data. Every original land
+ * vertex keeps exactly the height the map gives it.
  */
 export const TERRAIN_VERTEX_DISPLACE = /* glsl */ `
 {
-#ifndef SEAFLOOR_BACKING
   float terrainHeight = texture2D(uTerrainMap, uv + vec2(uTerrainUvOffset, 0.0)).x;
   transformed += normalize(position) * (terrainHeight * uTerrainScale + uTerrainBias);
-#endif
 }
 `
 
@@ -301,7 +301,6 @@ uniform float uSeafloorRevealGamma;
 uniform float uSeawaterOpacity;
 uniform float uBathyEnabled;
 varying vec2 vSeaUv;
-varying float vSurfaceRadius;
 `
 
 /**
@@ -336,14 +335,6 @@ if (uBathyEnabled > 0.5 && uSeawaterOpacity < 0.999) {
   float drained = pow(1.0 - uSeawaterOpacity, uSeafloorRevealGamma);
   transformed += normalize(position) * (-seaDepth * uSeafloorScale * drained * water);
 }
-#ifdef SEAFLOOR_BACKING
-// The backing is a complete, opaque seafloor-only shell behind the relief pass.
-// It sits 2e-5 inside the mean sphere; the main surface and the water (which is
-// lifted 1e-5 outside) both win wherever they exist, while the backing still
-// fills every pixel the relief pass clips over heightfield water.
-transformed *= 0.99998;
-#endif
-vSurfaceRadius = length(transformed);
 `
 
 /** The seafloor's fragment uniforms and the shared "how much is revealed" term. */
@@ -361,10 +352,8 @@ uniform float uSeafloorRevealGamma;
 uniform vec3 uSeafloorAbsorption;
 uniform vec3 uSeafloorWaterTint;
 uniform float uBathyEnabled;
-uniform float uLayeredWater;
 uniform float uTerrainUvOffset;
 varying vec2 vSeaUv;
-varying float vSurfaceRadius;
 
 // The depth fraction at a seafloor UV: 0 at sea level, 1 at the deepest point.
 float seafloorDepthAt(vec2 seaUv) {
@@ -383,14 +372,13 @@ float seafloorShelf(vec2 seaUv) {
 // at 100% opacity, 1 where the water is fully drained. The revealGamma curve
 // bends the middle of the slider (see SeafloorVisuals), and is exactly 0 and 1
 // at the endpoints either way.
-float seafloorReveal(vec2 seaUv) {
-  // The heightfield is the geometry authority; the day-map mask is the ice
+float seafloorReveal(vec2 seaUv, float ice) {
+  // The heightfield is the geometry authority; the day-map colour is the ice
   // authority. The ramp needs both: height alone would paint the ice-covered
   // Arctic as seafloor, while the day map alone would paint the raised lakes
   // and the day-map's blurred land tail with shelf sand.
   float heightWater = heightWaterAt(seaUv);
-  float dayWater = texture2D(uWaterMask, seaUv).r;
-  float water = heightWater * dayWater;
+  float water = heightWater * (1.0 - ice);
   // The heightfield waterline can run a little beyond the bathymetry's own
   // zero-depth coast. Give that narrow strip the shallowest ramp colour rather
   // than leaving the day map's land colour under the water; a true land texel
@@ -422,38 +410,6 @@ float seafloorVisibility(vec2 seaUv) {
 `
 
 /**
- * Clips the sea-side fins from the relief pass in Volumetric mode.
- *
- * A coarse triangle can join a land vertex to a sea vertex; the part of that
- * triangle that stands above mean sea level is the blade. The threshold is
- * deliberately the mean sea level (1.0), not the live water radius: when the
- * Sea Level slider is lowered, the exposed shallow seafloor and the sea ice both
- * sit above the water but are not fins, and must not be clipped. A land fin is
- * always above 1.0 because every land height is above the sea-level texel.
- *
- * The test is the elevation model, not the day-map water mask: only fragments
- * the height map itself calls water are discarded, so a real coastal mountain is
- * never cut.
- *
- * The backing pass defines `SEAFLOOR_BACKING` and never runs this clip. It
- * supplies the seafloor behind the removed fin, so the relief pass can discard
- * without opening a hole. Surface mode has no second water surface, so the clip
- * is inert there.
- */
-export const SEAFLOOR_COAST_CLIP = /* glsl */ `
-#ifndef SEAFLOOR_BACKING
-if (
-  uLayeredWater > 0.5 &&
-  uBathyEnabled > 0.5 &&
-  vSurfaceRadius > 1.000001
-) {
-  vec2 seaUv = vSeaUv + vec2(uTerrainUvOffset, 0.0);
-  if (heightWaterAt(seaUv) > 0.5) discard;
-}
-#endif
-`
-
-/**
  * Replaces the ocean's colour with the seafloor's as the water drains. Injected
  * after `map_fragment`, so the result is still lit and shaded normally. At 100%
  * opacity `reveal` is 0 and `diffuseColor` is untouched.
@@ -461,12 +417,13 @@ if (
 export const SEAFLOOR_COLOR_BLEND = /* glsl */ `
 if (uBathyEnabled > 0.5 && uSeawaterOpacity < 0.999) {
   vec2 seaUv = vSeaUv + vec2(uTerrainUvOffset, 0.0);
+  float ice = dayIceAt(diffuseColor.rgb);
   vec3 transmittance = seafloorTransmittance(seaUv);
   vec3 seafloorColor = texture2D(uSeafloorRamp, vec2(seafloorDepthAt(seaUv), 0.5)).rgb;
   // What the eye actually receives: the floor, attenuated, plus the light the
   // water column itself scatters back toward the camera.
   vec3 throughWater = seafloorColor * transmittance + uSeafloorWaterTint * (1.0 - transmittance);
-  diffuseColor.rgb = mix(diffuseColor.rgb, throughWater, seafloorReveal(seaUv));
+  diffuseColor.rgb = mix(diffuseColor.rgb, throughWater, seafloorReveal(seaUv, ice));
 }
 `
 
@@ -478,10 +435,11 @@ if (uBathyEnabled > 0.5 && uSeawaterOpacity < 0.999) {
 export const SEAFLOOR_ROUGHNESS_BLEND = /* glsl */ `
 if (uBathyEnabled > 0.5 && uSeawaterOpacity < 0.999) {
   vec2 seaUv = vSeaUv + vec2(uTerrainUvOffset, 0.0);
+  float ice = dayIceAt(diffuseColor.rgb);
   roughnessFactor = mix(
     roughnessFactor,
     uSeafloorRoughness,
-    seafloorReveal(seaUv) * seafloorVisibility(seaUv)
+    seafloorReveal(seaUv, ice) * seafloorVisibility(seaUv)
   );
 }
 `
@@ -526,7 +484,8 @@ if (uBathyEnabled > 0.5 && uSeawaterOpacity < 0.999) {
   vec2 seaUv = vSeaUv + vec2(uTerrainUvOffset, 0.0);
   // The relief fades with the light that survives the water, so a deep or
   // grazing view of the floor is as smooth as it looks.
-  float strength = seafloorReveal(seaUv) * seafloorVisibility(seaUv);
+  float ice = dayIceAt(diffuseColor.rgb);
+  float strength = seafloorReveal(seaUv, ice) * seafloorVisibility(seaUv);
   if (strength > 0.002) {
     vec2 dSTdx = dFdx(seaUv);
     vec2 dSTdy = dFdy(seaUv);

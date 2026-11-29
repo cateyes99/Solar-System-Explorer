@@ -552,11 +552,13 @@ export const WATER_FRAGMENT_BODY = /* glsl */ `
 {
   vec2 seaUv = vSeaUv + vec2(uUvOffset, 0.0);
   float waterMask = texture2D(uWaterMask, seaUv).r;
-  // The elevation model is the geometry authority; the day-map mask still keeps
-  // the sea ice and the day map's land-side coastal strip out of the water. The
-  // combination means the waterline follows the terrain without painting water
-  // over the ice that the elevation model cannot distinguish from sea level.
-  float coastWater = heightWaterAt(seaUv) * waterMask;
+  // The elevation model is the geometry authority; the day-map colour still
+  // keeps the sea ice out of the water, because the elevation model cannot tell
+  // ice from sea level. The day-map land-side coastal strip is deliberately
+  // *not* excluded: the coast-conforming mesh now puts the land edge at the
+  // heightfield contour, so that strip is water and is covered normally.
+  float ice = dayIceAt(diffuseColor.rgb);
+  float coastWater = heightWaterAt(seaUv) * (1.0 - ice);
   if (coastWater * uWaterAlpha < 0.004) discard;
   // The depth fraction under this pixel, minus how far the surface has dropped:
   // 0 exactly at the waterline, 1 where the column is still at full depth.

@@ -5,19 +5,19 @@ import { readFileSync } from 'node:fs'
 /**
  * The Earth coast contract. Run with `npm test`.
  *
- * Node cannot execute the GLSL, so these are source-level checks of the shared
- * chunks. They pin the three properties the fix depends on:
+ * Node cannot execute the GLSL or build a WebGL geometry, so these are
+ * source-level checks of the shared chunks and the CPU coast builder. They pin
+ * the properties the fix depends on:
  *
- *  1. the land displacement is still the raw `height × scale + bias` (no
- *     averaging or taper of the elevation data);
- *  2. the height map is the coastline authority; the day-map mask is kept only
- *     to exclude sea ice, which sits at sea level in the elevation model;
- *  3. the Volumetric clip removes only heightfield-water fragments and always
- *     has a complete seafloor backing.
+ *  1. the land displacement is still the raw `height × scale + bias`;
+ *  2. the height map defines the coastline; the day-map colour only excludes ice;
+ *  3. the surface uses a coast-conforming mesh, not a fragment clip or backing;
+ *  4. the ocean covers the heightfield water while leaving the ice out.
  */
 
 const source = readFileSync(new URL('../src/components/3d/terrain.ts', import.meta.url), 'utf8')
 const waterSource = readFileSync(new URL('../src/components/3d/water.ts', import.meta.url), 'utf8')
+const coastSource = readFileSync(new URL('../src/components/3d/earthCoast.ts', import.meta.url), 'utf8')
 
 function shaderChunk(name: string): string {
   const match = source.match(new RegExp(`export const ${name} = /\\* glsl \\*/ \`([\\s\\S]*?)\``))
@@ -28,64 +28,53 @@ function shaderChunk(name: string): string {
 test('the land displacement keeps the original height data untouched', () => {
   const displacement = shaderChunk('TERRAIN_VERTEX_DISPLACE')
   assert.match(displacement, /terrainHeight \* uTerrainScale \+ uTerrainBias/)
-  // None of the old band-limit/taper work may reappear: the fix must not alter
-  // the elevation values it renders.
   assert.doesNotMatch(displacement, /terrainHeightAt/)
   assert.doesNotMatch(displacement, /uTerrainCoastTaper/)
   assert.doesNotMatch(displacement, /smoothstep\(0\.5, 1\.0/)
+  // No backing define: the coast geometry is the only surface.
+  assert.doesNotMatch(displacement, /SEAFLOOR_BACKING/)
 })
 
-test('the height map defines the coastline; the day-map mask excludes ice', () => {
+test('the height map defines the coastline; the day-map colour excludes ice', () => {
   const coast = shaderChunk('COAST_WATER_GLSL')
   assert.match(coast, /uTerrainMap/)
   assert.match(coast, /uSeaLevelTexel/)
   assert.match(coast, /uCoastBandTexels/)
+  assert.match(coast, /dayIceAt\(vec3 dayColor\)/)
   assert.doesNotMatch(coast, /uWaterMask/)
-  const pars = shaderChunk('COAST_WATER_PARS')
-  assert.match(pars, /uniform vec2 uTerrainTexel;/)
 
   const sink = shaderChunk('SEAFLOOR_VERTEX_DISPLACE')
   assert.match(sink, /heightWaterAt\(seaUv\)/)
-  // The day-map mask still excludes the ice, which the heightfield cannot tell
-  // from open water because it sits exactly at sea level.
   assert.match(sink, /texture2D\(uWaterMask, seaUv\)\.r/)
   assert.match(sink, /float water = heightWater \* dayWater;/)
 
   const reveal = shaderChunk('SEAFLOOR_FRAGMENT_PARS')
-  assert.match(reveal, /float heightWater = heightWaterAt\(seaUv\);/)
-  assert.match(reveal, /float water = heightWater \* dayWater;/)
+  assert.match(reveal, /float water = heightWater \* \(1\.0 - ice\);/)
+  assert.match(reveal, /float seafloorReveal\(vec2 seaUv, float ice\)/)
 })
 
-test('the volumetric clip removes only heightfield-water fragments', () => {
-  const clip = shaderChunk('SEAFLOOR_COAST_CLIP')
-  assert.match(clip, /#ifndef SEAFLOOR_BACKING/)
-  assert.match(clip, /uLayeredWater > 0\.5/)
-  assert.match(clip, /uBathyEnabled > 0\.5/)
-  // Mean sea level, not the live/dropped water radius: exposed seafloor and sea
-  // ice can be above the dropped water but must not be clipped.
-  assert.match(clip, /vSurfaceRadius > 1\.000001/)
-  assert.match(clip, /heightWaterAt\(seaUv\) > 0\.5/)
-  assert.match(clip, /discard/)
+test('the old fragment clip and seafloor backing are gone', () => {
+  assert.doesNotMatch(source, /SEAFLOOR_COAST_CLIP/)
+  assert.doesNotMatch(source, /SEAFLOOR_BACKING/)
+  assert.doesNotMatch(source, /uLayeredWater/)
+  assert.doesNotMatch(source, /vSurfaceRadius/)
 })
 
-test('the backing is a complete seafloor shell, not a sea-level patch', () => {
-  const land = shaderChunk('TERRAIN_VERTEX_DISPLACE')
-  assert.match(land, /#ifndef SEAFLOOR_BACKING/)
-
-  const sink = shaderChunk('SEAFLOOR_VERTEX_DISPLACE')
-  assert.match(sink, /#ifdef SEAFLOOR_BACKING/)
-  assert.match(sink, /transformed \*= 0\.99998/)
-  assert.match(sink, /vSurfaceRadius = length\(transformed\)/)
-
-  const clip = shaderChunk('SEAFLOOR_COAST_CLIP')
-  assert.match(clip, /#ifndef SEAFLOOR_BACKING/)
+test('the coast builder cuts every triangle at the sea-level contour', () => {
+  assert.match(coastSource, /heights\[index\] > seaLevel/)
+  assert.match(coastSource, /heights\[index\] <= seaLevel/)
+  assert.match(coastSource, /const contourPoint = \(a: number, b: number\)/)
+  assert.match(coastSource, /field\.seaLevel/)
+  assert.match(coastSource, /new Float32BufferAttribute\(outPositions, 3\)/)
+  // Original land vertices are copied, not recomputed or averaged.
+  assert.match(coastSource, /outPositions\.push\(position\.getX\(i\)/)
 })
 
-test('the ocean layer uses the shared heightfield waterline', () => {
+test('the ocean layer covers heightfield water and leaves the ice out', () => {
   assert.match(waterSource, /\$\{COAST_WATER_PARS\}/)
   assert.match(waterSource, /\$\{COAST_WATER_GLSL\}/)
-  assert.match(waterSource, /float coastWater = heightWaterAt\(seaUv\) \* waterMask;/)
-  assert.match(waterSource, /if \(coastWater \* uWaterAlpha < 0\.004\) discard;/)
+  assert.match(waterSource, /float ice = dayIceAt\(diffuseColor\.rgb\);/)
+  assert.match(waterSource, /float coastWater = heightWaterAt\(seaUv\) \* \(1\.0 - ice\);/)
   assert.match(waterSource, /diffuseColor\.a = coastWater \* uWaterAlpha;/)
 })
 
