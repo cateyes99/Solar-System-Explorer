@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, Uint32BufferAttribute } from 'three'
+import { BufferGeometry, Float32BufferAttribute } from 'three'
 import type { Texture } from 'three'
 
 /**
@@ -17,10 +17,17 @@ import type { Texture } from 'three'
  * hole, and no separate backing. The original land vertices keep their exact
  * elevation data; only the new contour vertices are placed at sea level.
  *
- * It is deliberately a CPU pass over the existing `SphereGeometry`: the
- * elevation model is already on the CPU for the World-map label sampler, and
- * the result keeps the same UVs, normals and indexing the rest of the scene
- * expects.
+ * The output is deliberately **non-indexed**. `SphereGeometry` carries a UV
+ * seam at longitude 0 and duplicated pole vertices. Cutting an indexed seam
+ * leaves a thin crack along the prime meridian. Welding positions for the
+ * contour topology and emitting non-indexed corner vertices closes that crack,
+ * while every original vertex keeps the UV the sphere gave it.
+ *
+ * A second coast-only concern is the 160× exaggeration: one 8-bit elevation
+ * step at the waterline is kilometres of relief, so the first land vertex is a
+ * cliff. `aTaper` is 1 for the interior and falls to 0 at the contour over a
+ * narrow band; it spreads that first step into a slope without touching any
+ * interior height. `aCoast` pins the contour vertices exactly to sea level.
  */
 
 export interface HeightField {
@@ -32,10 +39,20 @@ export interface HeightField {
   seaLevel: number
   /** Bilinear height at a map UV; `u` wraps, `v` clamps. */
   heightAt: (u: number, v: number) => number
+  /** Approximate distance to the nearest water texel, in height-map texels. */
+  coastDistanceAt: (u: number, v: number) => number
 }
+
+/** The coast-only taper width, in elevation-model texels. */
+export const COAST_TAPER_TEXELS = 8
 
 function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value
+}
+
+function smoothstep(edge0: number, edge1: number, value: number): number {
+  const t = clamp((value - edge0) / Math.max(edge1 - edge0, 1e-9), 0, 1)
+  return t * t * (3 - 2 * t)
 }
 
 /**
@@ -88,7 +105,66 @@ export function createHeightField(texture: Texture, seaLevel: number): HeightFie
     return top * (1 - fy) + bottom * fy
   }
 
-  return { data, width, height, seaLevel, heightAt }
+  // Distance to the nearest heightfield water texel. A two-pass chamfer on the
+  // water mask is enough for the coastal taper; it never needs exact Euclidean
+  // distance, only a monotone "how far inland" ramp.
+  const INF = width + height
+  const distance = new Float32Array(width * height)
+  for (let i = 0; i < distance.length; i += 1) {
+    distance[i] = data[i * 4] / 255 <= seaLevel ? 0 : INF
+  }
+  const at = (x: number, y: number): number =>
+    distance[clamp(y, 0, height - 1) * width + ((x % width) + width) % width]
+  const diagonal = Math.SQRT2
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = y * width + x
+      let best = distance[i]
+      best = Math.min(best, at(x - 1, y) + 1)
+      best = Math.min(best, at(x, y - 1) + 1)
+      best = Math.min(best, at(x - 1, y - 1) + diagonal)
+      best = Math.min(best, at(x + 1, y - 1) + diagonal)
+      distance[i] = best
+    }
+  }
+  for (let y = height - 1; y >= 0; y -= 1) {
+    for (let x = width - 1; x >= 0; x -= 1) {
+      const i = y * width + x
+      let best = distance[i]
+      best = Math.min(best, at(x + 1, y) + 1)
+      best = Math.min(best, at(x, y + 1) + 1)
+      best = Math.min(best, at(x + 1, y + 1) + diagonal)
+      best = Math.min(best, at(x - 1, y + 1) + diagonal)
+      distance[i] = best
+    }
+  }
+
+  const coastDistanceAt = (u: number, v: number): number => {
+    const su = ((u % 1) + 1) % 1
+    const sv = clamp(v, 0, 1)
+    const x = su * width - 0.5
+    const y = (1 - sv) * height - 0.5
+    const x0 = Math.floor(x)
+    const y0 = clamp(Math.floor(y), 0, height - 1)
+    const fx = x - x0
+    const fy = y - Math.floor(y)
+    const y1 = clamp(y0 + 1, 0, height - 1)
+    const sample = (xx: number, yy: number): number =>
+      distance[yy * width + ((xx % width) + width) % width]
+    const top = sample(x0, y0) * (1 - fx) + sample(x0 + 1, y0) * fx
+    const bottom = sample(x0, y1) * (1 - fx) + sample(x0 + 1, y1) * fx
+    return top * (1 - fy) + bottom * fy
+  }
+
+  return { data, width, height, seaLevel, heightAt, coastDistanceAt }
+}
+
+interface PointData {
+  position: [number, number, number]
+  normal: [number, number, number]
+  uv: [number, number]
+  taper: number
+  coast: number
 }
 
 /**
@@ -97,8 +173,9 @@ export function createHeightField(texture: Texture, seaLevel: number): HeightFie
  *
  * `base` must be indexed and carry position/normal/uv. `uvOffsetU` is the same
  * longitude shift the surface shader adds; `field.seaLevel` is the same value
- * as `heightWaterAt` uses. The output is a new indexed geometry. Original land
- * vertices are copied unchanged, so their DEM heights stay exact.
+ * as `heightWaterAt` uses. The output is non-indexed; original land vertices
+ * keep their exact DEM heights, and the contour vertices are exactly at sea
+ * level.
  */
 export function buildCoastGeometry(
   base: BufferGeometry,
@@ -113,86 +190,122 @@ export function buildCoastGeometry(
 
   const vertexCount = position.count
   const heights = new Float32Array(vertexCount)
+  const basePoints: PointData[] = []
   for (let i = 0; i < vertexCount; i += 1) {
     heights[i] = field.heightAt(uv.getX(i) + uvOffsetU, uv.getY(i))
+    basePoints.push({
+      position: [position.getX(i), position.getY(i), position.getZ(i)],
+      normal: [normal.getX(i), normal.getY(i), normal.getZ(i)],
+      uv: [uv.getX(i), uv.getY(i)],
+      taper: smoothstep(
+        0,
+        COAST_TAPER_TEXELS,
+        field.coastDistanceAt(uv.getX(i) + uvOffsetU, uv.getY(i)),
+      ),
+      coast: 0,
+    })
+  }
+
+  // Weld positions for the contour topology only. The base sphere duplicates
+  // its seam and pole vertices for UVs; the cut must see one surface there or
+  // it opens a crack at longitude 0.
+  const weld = new Map<string, number>()
+  const welded = new Int32Array(vertexCount)
+  for (let i = 0; i < vertexCount; i += 1) {
+    const p = basePoints[i].position
+    const key = `${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)},${Math.round(p[2] * 1e5)}`
+    const existing = weld.get(key)
+    if (existing !== undefined) welded[i] = existing
+    else {
+      weld.set(key, i)
+      welded[i] = i
+    }
+  }
+
+  const contourPoints: PointData[] = []
+  const contourCache = new Map<string, number>()
+
+  /** A contour point on a welded edge, emitted with per-side corner data. */
+  const contourPoint = (a: number, b: number): PointData => {
+    const low = Math.min(welded[a], welded[b])
+    const high = Math.max(welded[a], welded[b])
+    const key = `${low}:${high}`
+    const cached = contourCache.get(key)
+    if (cached !== undefined) return contourPoints[cached]
+
+    const ha = heights[a]
+    const hb = heights[b]
+    const delta = hb - ha
+    const t =
+      Math.abs(delta) < 1e-8
+        ? 0
+        : clamp((field.seaLevel - ha) / delta, 0, 1)
+    const lerp = (x: number, y: number): number => x + (y - x) * t
+    const nx = lerp(basePoints[a].normal[0], basePoints[b].normal[0])
+    const ny = lerp(basePoints[a].normal[1], basePoints[b].normal[1])
+    const nz = lerp(basePoints[a].normal[2], basePoints[b].normal[2])
+    const nLength = Math.hypot(nx, ny, nz) || 1
+    const point: PointData = {
+      position: [
+        lerp(basePoints[a].position[0], basePoints[b].position[0]),
+        lerp(basePoints[a].position[1], basePoints[b].position[1]),
+        lerp(basePoints[a].position[2], basePoints[b].position[2]),
+      ],
+      normal: [nx / nLength, ny / nLength, nz / nLength],
+      uv: [
+        lerp(basePoints[a].uv[0], basePoints[b].uv[0]),
+        lerp(basePoints[a].uv[1], basePoints[b].uv[1]),
+      ],
+      taper: 0,
+      coast: 1,
+    }
+    contourCache.set(key, contourPoints.length)
+    contourPoints.push(point)
+    return point
   }
 
   const outPositions: number[] = []
   const outNormals: number[] = []
   const outUvs: number[] = []
-  for (let i = 0; i < vertexCount; i += 1) {
-    outPositions.push(position.getX(i), position.getY(i), position.getZ(i))
-    outNormals.push(normal.getX(i), normal.getY(i), normal.getZ(i))
-    outUvs.push(uv.getX(i), uv.getY(i))
+  const outTaper: number[] = []
+  const outCoast: number[] = []
+
+  const pushPoint = (point: PointData): void => {
+    outPositions.push(...point.position)
+    outNormals.push(...point.normal)
+    outUvs.push(...point.uv)
+    outTaper.push(point.taper)
+    outCoast.push(point.coast)
   }
 
-  const outIndices: number[] = []
-  const contourCache = new Map<string, number>()
-
-  /** A contour point on an edge, shared by both polygons that use that edge. */
-  const contourPoint = (a: number, b: number): number => {
-    const low = Math.min(a, b)
-    const high = Math.max(a, b)
-    const key = `${low}:${high}`
-    const cached = contourCache.get(key)
-    if (cached !== undefined) return cached
-
-    const ha = heights[a]
-    const hb = heights[b]
-    const delta = hb - ha
-    if (Math.abs(delta) < 1e-8) return a
-    const t = clamp((field.seaLevel - ha) / delta, 0, 1)
-    // Snap to an existing vertex when the contour reaches it; this avoids
-    // zero-area polygons and keeps the land/water share exact.
-    if (t <= 1e-6) {
-      contourCache.set(key, a)
-      return a
-    }
-    if (t >= 1 - 1e-6) {
-      contourCache.set(key, b)
-      return b
-    }
-
-    const index = outPositions.length / 3
-    const lerp = (x: number, y: number): number => x + (y - x) * t
-    const px = lerp(position.getX(a), position.getX(b))
-    const py = lerp(position.getY(a), position.getY(b))
-    const pz = lerp(position.getZ(a), position.getZ(b))
-    const nx = lerp(normal.getX(a), normal.getX(b))
-    const ny = lerp(normal.getY(a), normal.getY(b))
-    const nz = lerp(normal.getZ(a), normal.getZ(b))
-    const nLength = Math.hypot(nx, ny, nz) || 1
-    outPositions.push(px, py, pz)
-    outNormals.push(nx / nLength, ny / nLength, nz / nLength)
-    outUvs.push(lerp(uv.getX(a), uv.getX(b)), lerp(uv.getY(a), uv.getY(b)))
-    contourCache.set(key, index)
-    return index
-  }
-
-  const clip = (triangle: number[], inside: (index: number) => boolean): number[] => {
-    const polygon: number[] = []
+  const clip = (
+    triangle: number[],
+    points: PointData[],
+    inside: (index: number) => boolean,
+  ): PointData[] => {
+    const polygon: PointData[] = []
     for (let k = 0; k < triangle.length; k += 1) {
       const current = triangle[k]
       const next = triangle[(k + 1) % triangle.length]
       const currentInside = inside(current)
       const nextInside = inside(next)
-      if (currentInside) polygon.push(current)
+      if (currentInside) polygon.push(points[k])
       if (currentInside !== nextInside) polygon.push(contourPoint(current, next))
     }
-    // Remove repeated vertices (a contour point snapped to a corner, or a
-    // polygon that lies wholly on the contour).
-    const deduped: number[] = []
-    for (const index of polygon) {
-      if (deduped[deduped.length - 1] !== index) deduped.push(index)
+    const deduped: PointData[] = []
+    for (const point of polygon) {
+      if (deduped[deduped.length - 1] !== point) deduped.push(point)
     }
     if (deduped.length > 1 && deduped[0] === deduped[deduped.length - 1]) deduped.pop()
     return deduped
   }
 
-  const emit = (polygon: number[]): void => {
+  const emit = (polygon: PointData[]): void => {
     if (polygon.length < 3) return
     for (let i = 1; i < polygon.length - 1; i += 1) {
-      outIndices.push(polygon[0], polygon[i], polygon[i + 1])
+      pushPoint(polygon[0])
+      pushPoint(polygon[i])
+      pushPoint(polygon[i + 1])
     }
   }
 
@@ -202,18 +315,20 @@ export function buildCoastGeometry(
     const b = sourceIndex.getX(i + 1)
     const c = sourceIndex.getX(i + 2)
     const triangle = [a, b, c]
+    const points = [basePoints[a], basePoints[b], basePoints[c]]
     // The land half-plane is strictly above sea level; the water half-plane is
-    // at or below it. Both polygons share the contour points.
-    emit(clip(triangle, (index) => heights[index] > seaLevel))
-    emit(clip(triangle, (index) => heights[index] <= seaLevel))
+    // at or below it. Both polygons use the same welded contour points.
+    emit(clip(triangle, points, (index) => heights[index] > seaLevel))
+    emit(clip(triangle, points, (index) => heights[index] <= seaLevel))
   }
 
-  if (outIndices.length === 0) return null
+  if (outPositions.length === 0) return null
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(outPositions, 3))
   geometry.setAttribute('normal', new Float32BufferAttribute(outNormals, 3))
   geometry.setAttribute('uv', new Float32BufferAttribute(outUvs, 2))
-  geometry.setIndex(new Uint32BufferAttribute(outIndices, 1))
+  geometry.setAttribute('aTaper', new Float32BufferAttribute(outTaper, 1))
+  geometry.setAttribute('aCoast', new Float32BufferAttribute(outCoast, 1))
   geometry.computeBoundingSphere()
   return geometry
 }

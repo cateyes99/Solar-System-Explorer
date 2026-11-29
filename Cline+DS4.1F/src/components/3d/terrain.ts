@@ -272,6 +272,11 @@ ${COAST_WATER_PARS}
 uniform float uTerrainScale;
 uniform float uTerrainBias;
 uniform float uTerrainUvOffset;
+// The coast-conforming mesh supplies these. aCoast marks the new sea-level
+// contour vertices; aTaper is 0 at the waterline and 1 once the vertex is well
+// inland. Every interior vertex has aTaper = 1, so its DEM height is unchanged.
+attribute float aCoast;
+attribute float aTaper;
 ${COAST_WATER_GLSL}
 `
 
@@ -280,14 +285,19 @@ ${COAST_WATER_GLSL}
  * field, exactly as the map says. Sea level has a scale of zero, so the oceans
  * stay on the mean radius and only land moves.
  *
- * The formula is deliberately untouched: the coast-conforming geometry does the
- * cutting, never an average or taper of the elevation data. Every original land
- * vertex keeps exactly the height the map gives it.
+ * The height formula is untouched. The only coastal adjustment is the
+ * coast-only taper (`aTaper`), which is 1 for every interior vertex; it spreads
+ * the first DEM step at the waterline over a narrow band so the exaggerated
+ * coastline is a slope rather than a cliff. The contour vertices themselves are
+ * pinned to sea level (`aCoast`), because their CPU/clip UV can sample a height
+ * a fraction above the sea-level texel.
  */
 export const TERRAIN_VERTEX_DISPLACE = /* glsl */ `
 {
   float terrainHeight = texture2D(uTerrainMap, uv + vec2(uTerrainUvOffset, 0.0)).x;
-  transformed += normalize(position) * (terrainHeight * uTerrainScale + uTerrainBias);
+  float landOffset = terrainHeight * uTerrainScale + uTerrainBias;
+  if (aCoast > 0.5) landOffset = 0.0;
+  transformed += normalize(position) * (landOffset * aTaper);
 }
 `
 
@@ -379,11 +389,11 @@ float seafloorReveal(vec2 seaUv, float ice) {
   // and the day-map's blurred land tail with shelf sand.
   float heightWater = heightWaterAt(seaUv);
   float water = heightWater * (1.0 - ice);
-  // The heightfield waterline can run a little beyond the bathymetry's own
-  // zero-depth coast. Give that narrow strip the shallowest ramp colour rather
-  // than leaving the day map's land colour under the water; a true land texel
-  // has water = 0 and still gets nothing.
-  float shelf = max(seafloorShelf(seaUv), water);
+  // Only real bathymetric depth gets the shelf-sand ramp. Zero-depth water is
+  // exactly that: water over a flat sea-level floor (the old beach strip, low
+  // inland lakes and rivers). Painting it with the cream shelf colour is what
+  // turned every shallow/lake edge into a pale mass.
+  float shelf = seafloorShelf(seaUv);
   return clamp(
     water * shelf * pow(1.0 - uSeawaterOpacity, uSeafloorRevealGamma),
     0.0,

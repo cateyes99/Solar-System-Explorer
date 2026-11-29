@@ -717,7 +717,7 @@ export function Planet({
                 uvOffsetU={visuals.textureOffsetU}
                 // The lights are painted on the ground, so they ride the same
                 // displaced surface as the terrain instead of hovering over it.
-                geometry={coastBase}
+                geometry={surfaceGeometry}
                 terrain={terrainUniforms}
               />
             </group>

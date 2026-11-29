@@ -9,7 +9,8 @@ import { readFileSync } from 'node:fs'
  * source-level checks of the shared chunks and the CPU coast builder. They pin
  * the properties the fix depends on:
  *
- *  1. the land displacement is still the raw `height × scale + bias`;
+ *  1. the land displacement still uses `height × scale + bias`, with only the
+ *     narrow coast band tapered and the contour pinned to sea level;
  *  2. the height map defines the coastline; the day-map colour only excludes ice;
  *  3. the surface uses a coast-conforming mesh, not a fragment clip or backing;
  *  4. the ocean covers the heightfield water while leaving the ice out.
@@ -25,9 +26,13 @@ function shaderChunk(name: string): string {
   return match[1]
 }
 
-test('the land displacement keeps the original height data untouched', () => {
+test('the land displacement keeps the original height formula and tapers only the coast', () => {
   const displacement = shaderChunk('TERRAIN_VERTEX_DISPLACE')
   assert.match(displacement, /terrainHeight \* uTerrainScale \+ uTerrainBias/)
+  // The coast mesh's own attributes spread the first waterline step and pin the
+  // contour to sea level; interior vertices carry aTaper = 1.
+  assert.match(displacement, /aTaper/)
+  assert.match(displacement, /aCoast/)
   assert.doesNotMatch(displacement, /terrainHeightAt/)
   assert.doesNotMatch(displacement, /uTerrainCoastTaper/)
   assert.doesNotMatch(displacement, /smoothstep\(0\.5, 1\.0/)
@@ -53,6 +58,15 @@ test('the height map defines the coastline; the day-map colour excludes ice', ()
   assert.match(reveal, /float seafloorReveal\(vec2 seaUv, float ice\)/)
 })
 
+test('zero-depth water never gets the seafloor shelf ramp', () => {
+  const reveal = shaderChunk('SEAFLOOR_FRAGMENT_PARS')
+  // Real bathymetry alone may paint the shallow ramp. Water over a flat
+  // sea-level floor (the old beach strip, low inland lakes and rivers) must not:
+  // that is what turned every lake and shallow edge into a pale mass.
+  assert.match(reveal, /float shelf = seafloorShelf\(seaUv\);/)
+  assert.doesNotMatch(reveal, /max\(seafloorShelf\(seaUv\),\s*water\)/)
+})
+
 test('the old fragment clip and seafloor backing are gone', () => {
   assert.doesNotMatch(source, /SEAFLOOR_COAST_CLIP/)
   assert.doesNotMatch(source, /SEAFLOOR_BACKING/)
@@ -67,7 +81,7 @@ test('the coast builder cuts every triangle at the sea-level contour', () => {
   assert.match(coastSource, /field\.seaLevel/)
   assert.match(coastSource, /new Float32BufferAttribute\(outPositions, 3\)/)
   // Original land vertices are copied, not recomputed or averaged.
-  assert.match(coastSource, /outPositions\.push\(position\.getX\(i\)/)
+  assert.match(coastSource, /position: \[position\.getX\(i\)/)
 })
 
 test('the ocean layer covers heightfield water and leaves the ice out', () => {
