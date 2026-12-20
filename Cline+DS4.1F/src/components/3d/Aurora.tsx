@@ -36,9 +36,11 @@ import { HIGH_DETAIL_SPHERE } from './geometry'
  *    another instead of clipping to white.
  *  - Folds are displacements in the density field, so they lean, overlap and
  *    separate with real parallax as the camera moves around the globe.
- *  - All motion comes from advected, domain-warped noise: slow drift along the
- *    oval, evolving folds, shimmering ray bundles and travelling bright patches.
- *    There are no sine-driven sheet outlines to read as a regular "neon crown".
+ *  - Shape is deliberately irregular: domain-warped multi-scale meander, local
+ *    width modulation, three independently wandering curtain strands with their
+ *    own ray fields and top heights, and seeded substorm cells that are born,
+ *    drift and decay on non-repeating cycles. No sine-driven sheet outlines
+ *    remain to read as a regular "neon crown".
  *  - The ray/curtain pattern is anchored to the ray's footprint on the middle of
  *    the shell, so integration through the volume softens the aurora without
  *    averaging its rays into a featureless band.
@@ -87,6 +89,15 @@ const FRAGMENT_SHADER = /* glsl */ `
     p = fract(p * 0.1031);
     p += dot(p, p.zyx + 31.32);
     return fract((p.x + p.y) * p.z);
+  }
+
+  // Cheap deterministic scalar hash for seeded substorm events (cycle index →
+  // random longitude, width, drift and amplitude).
+  float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
   }
 
   float noise3(vec3 p) {
@@ -147,7 +158,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     float aHoriz = rd.x * rd.x + rd.z * rd.z;
     float tClosest = clamp(-(ro.x * rd.x + ro.z * rd.z) / max(aHoriz, 1e-5), tStart, tEnd);
     vec3 pClosest = ro + rd * tClosest;
-    float capLimit = uTopRadius * 0.82;
+    float capLimit = uTopRadius * 0.86;
     if (pClosest.x * pClosest.x + pClosest.z * pClosest.z > capLimit * capLimit) discard;
 
     float steps = float(uSteps);
@@ -162,12 +173,9 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     // --- Footprint reference direction ---------------------------------------
     // The line of sight cuts across many latitudes and longitudes while it
-    // travels through the shell. If the ray/curtain pattern were evaluated only
-    // at each sample, the integration would average it into a smooth neon blur.
-    // Instead, the pattern is anchored to where the ray crosses the middle of
-    // the auroral shell: it stays coherent along the line of sight, like a
-    // curtain hanging at its footprint, while the volume supplies the soft
-    // altitude falloff, folds and layered depth.
+    // travels through the shell. The shape fields are anchored to where the ray
+    // crosses the middle of the auroral shell, so they stay coherent along the
+    // line of sight while the volume supplies soft altitude falloff and depth.
     float rRef = (uBaseRadius + uTopRadius) * 0.5;
     float cRef = dot(ro, ro) - rRef * rRef;
     float discRef = b * b - cRef;
@@ -179,46 +187,129 @@ const FRAGMENT_SHADER = /* glsl */ `
     float refPhi = atan(refDir.x, refDir.z); // 0 at magnetic midnight (+Z)
     float seed = hemi > 0.0 ? 0.0 : 1.73;
 
+    // --- Domain warp (flow layer 1) ------------------------------------------
+    // Periodic warp fields distort longitude before any shape is evaluated, so
+    // the outline is a scalloped, warped curve rather than a circle with small
+    // ripples added. The two warp octaves drift at different speeds.
+    float warpA = ringNoise(refPhi, 1.6, uTime * 0.030, seed + 40.0) - 0.5;
+    float warpB = ringNoise(refPhi, 3.7, uTime * 0.044, seed + 41.0) - 0.5;
+    float shapedPhi = refPhi + warpA * 1.9 + warpB * 0.75;
+
+    // --- Seeded substorm / surge events --------------------------------------
+    // Three independent cells cycle through random longitudes, widths, lifetimes
+    // and drift speeds. Each event is born, grows, drifts, decays and is replaced
+    // by a different event, so the outline never settles into a short loop.
+    float events = 0.0;
+    for (int k = 0; k < 3; k++) {
+      float fk = float(k);
+      float period = 11.0 + 4.0 * fk;
+      float offset = hash11(fk * 7.7 + seed * 3.1 + 1.3) * period;
+      float local = uTime + offset;
+      float cycle = floor(local / period);
+      float phase = fract(local / period);
+      float hc = hash11(cycle * 1.73 + fk * 11.1 + seed * 5.3 + 2.0);
+      float hs = hash11(cycle * 2.31 + fk * 5.7 + seed * 7.9 + 6.0);
+      float hw = hash11(cycle * 3.11 + fk * 3.3 + seed * 2.7 + 9.0);
+      float center = (hc * 2.0 - 1.0) * 2.0;
+      float width = 0.30 + 0.55 * hw;
+      float drift = (hs * 2.0 - 1.0) * 0.06;
+      float pos = center + drift * (phase - 0.5) * period;
+      float dp = atan(sin(refPhi - pos), cos(refPhi - pos));
+      float cell = exp(-(dp * dp) / (width * width));
+      float envelope = smoothstep(0.0, 0.18, phase) * (1.0 - smoothstep(0.30, 1.0, phase));
+      float amp = (0.35 + 0.65 * hash11(cycle * 4.7 + fk * 2.1 + seed * 1.7 + 4.0)) * envelope;
+      events += cell * amp;
+    }
+    events = clamp(events, 0.0, 1.5);
+
+    // --- Irregular oval centreline and local width ---------------------------
     float midnight = exp(-(refPhi * refPhi) / 1.25);
     float thetaCenter = 0.400 + 0.055 * act + (hemi < 0.0 ? 0.004 : 0.0)
                       + (0.020 + 0.055 * act) * midnight;
+    // Active surge cells push the equatorward boundary outward locally.
+    thetaCenter += events * (0.034 + 0.038 * act);
 
-    // Slow meander of the whole oval. Value noise clusters near 0.5, so the
-    // amplitude is deliberately generous: the oval should wander by a few
-    // degrees rather than read as a ruler-drawn circle.
-    float meanderA = ringNoise(refPhi, 2.0, uTime * 0.032, seed + 1.3) - 0.5;
-    float meanderB = ringNoise(refPhi, 4.2, uTime * 0.036, seed + 2.7) - 0.5;
-    thetaCenter += meanderA * 0.12 + meanderB * 0.045;
+    // Four scales of wander in the warped coordinate: large lobes, kinks and
+    // small waviness. sN has roughly [-0.5, 0.5] range, so amplitudes read
+    // directly in radians (0.085 rad ≈ 4.9°).
+    float sN1 = (ringNoise(shapedPhi, 1.8, uTime * 0.034, seed + 1.0) - 0.5) * 2.0;
+    float sN2 = (ringNoise(shapedPhi, 4.3, uTime * 0.042, seed + 2.0) - 0.5) * 2.0;
+    float sN3 = (ringNoise(shapedPhi, 9.0, uTime * 0.055, seed + 3.0) - 0.5) * 2.0;
+    thetaCenter += 0.085 * sN1 + 0.044 * sN2 + 0.016 * sN3;
 
-    // Broad travelling brightness sectors (substorm-like bundles).
-    float patchV = smoothstep(0.22, 0.78, ringNoise(refPhi, 1.8, uTime * 0.018, seed + 14.0));
-    float bright = 0.45 + 0.55 * patchV;
+    // Local width modulation: sectors swell and pinch by roughly 0.65–1.5×.
+    float widthNoise = 0.70 * sN2 + 0.45 * sN3;
+    float widthMod = clamp(1.0 + widthNoise + 0.45 * events, 0.62, 1.65);
+    float widthEq = (0.070 + 0.055 * act) * widthMod;
+    float widthPole = (0.032 + 0.022 * act) * (0.75 + 0.35 * widthMod);
 
-    // --- Coherent field-aligned rays -----------------------------------------
-    // The ray field is evaluated once per footprint, then used at every step.
-    // Because it is circularly periodic and advected in time, ray bundles form,
-    // drift along the oval and dissolve while staying vertically coherent.
-    float r1 = ringNoise(refPhi, 7.5, 0.110 + uTime * 0.062, seed + 21.0);
-    float r2 = ringNoise(refPhi, 19.0, 0.370 - uTime * 0.045, seed + 22.0);
-    float r3 = 0.5;
-    if (uDetail > 0.01) {
-      r3 = ringNoise(refPhi, 47.0, 0.810 + uTime * 0.058, seed + 23.0);
-    }
-    float rayField = (0.50 * r1 + 0.32 * r2 + 0.18 * uDetail * r3) / (0.82 + 0.18 * uDetail);
-    // Value noise clusters around 0.5: map the full 0.25–0.75 band instead of a
-    // narrow threshold so the rays stay graded and soft, never flat blocks.
-    float rayShape = smoothstep(0.25, 0.75, rayField);
+    // --- Broad brightness sectors -------------------------------------------
+    float patchV = smoothstep(0.22, 0.78, ringNoise(shapedPhi, 1.8, uTime * 0.018, seed + 14.0));
+    float bright = 0.45 + 0.55 * patchV + 0.20 * events;
 
-    // Slow groups of curtains appear and dissolve, so the oval breaks into soft
-    // arc systems with gaps instead of one continuous luminous ring.
-    float groupMask = smoothstep(0.22, 0.68, ringNoise(refPhi, 2.6, 0.30 + uTime * 0.022, seed + 31.0));
-    float rayRise = smoothstep(0.06, 0.82, rayShape * (0.30 + 0.70 * groupMask));
-    float redMask = 0.35 + 0.65 * smoothstep(0.08, 0.84, rayRise);
-    // Faint rays die low while strong bundles rise into the red layer, giving
-    // the top a ragged, breathing silhouette instead of a flat lid. The upper
-    // bound stays below the shell edge and the fade is long, so high rays stay
-    // soft instead of converging into antler-like spikes at magnetic midnight.
-    float topLimit = mix(0.86, 0.95, rayRise);
+    // --- Independent curtain strands -----------------------------------------
+    // Each strand has its own wandering latitude offset, width, lean with height
+    // and presence mask along the oval. Masks fade segments in and out, so the
+    // strands break, overlap and re-form instead of staying two parallel lanes.
+    float nC1 = (ringNoise(shapedPhi, 2.4, uTime * 0.036, seed + 50.0) - 0.5) * 2.0;
+    float nC2 = (ringNoise(shapedPhi, 3.1, uTime * 0.041, seed + 51.0) - 0.5) * 2.0;
+    float nC3 = (ringNoise(shapedPhi, 2.0, uTime * 0.047, seed + 52.0) - 0.5) * 2.0;
+    float c1 = -0.030 + 0.070 * nC1;
+    float c2 = 0.038 + 0.090 * nC2;
+    float c3 = 0.085 + 0.110 * nC3;
+    float w1 = max(0.012, 0.022 + 0.014 * nC1);
+    float w2 = max(0.018, 0.034 + 0.024 * nC2);
+    float w3 = max(0.024, 0.048 + 0.032 * nC3);
+    float lean1 = 0.085 * nC1;
+    float lean2 = 0.085 * nC2;
+    float lean3 = 0.085 * nC3;
+
+    float nS1 = (ringNoise(shapedPhi + 0.8, 4.0, uTime * 0.045, seed + 53.0) - 0.5) * 2.0;
+    float nS2 = (ringNoise(shapedPhi - 0.6, 3.2, uTime * 0.038, seed + 54.0) - 0.5) * 2.0;
+    float nS3 = (ringNoise(shapedPhi + 1.9, 2.6, uTime * 0.030, seed + 55.0) - 0.5) * 2.0;
+    float str1 = 0.12 + 0.88 * smoothstep(-0.28, 0.26, nS1);
+    float str2 = 0.12 + 0.88 * smoothstep(-0.30, 0.28, nS2);
+    float str3 = 0.10 + 0.90 * smoothstep(-0.22, 0.32, nS3);
+
+    // --- Independent ray fields ----------------------------------------------
+    // Each strand samples its own ray bundles, so overlapping strands do not line
+    // up into one radial comb. Low z-dependence keeps bundles coherent through
+    // the column; time drift lets them form, split and dissolve.
+    float rayFloorBase = 0.16;
+    float rA1 = ringNoise(shapedPhi, 7.5, 0.110 + uTime * 0.062, seed + 21.0);
+    float rA2 = ringNoise(shapedPhi, 19.0, 0.370 - uTime * 0.045, seed + 22.0);
+    // The finest filament octave is reserved for High/Ultra. At Medium it is
+    // finer than a pixel along the limb and only reads as beading under Bloom.
+    float fineW = uDetail > 0.75 ? 0.16 * uDetail : 0.0;
+    float rA3 = 0.5;
+    if (fineW > 0.0) rA3 = ringNoise(shapedPhi, 47.0, 0.810 + uTime * 0.058, seed + 23.0);
+    float fieldA = (0.52 * rA1 + 0.32 * rA2 + fineW * rA3) / (0.84 + fineW);
+    float ray1 = smoothstep(0.25, 0.75, fieldA);
+
+    float fieldB = 0.56 * ringNoise(shapedPhi + 0.75, 9.0, 0.340 - uTime * 0.051, seed + 24.0)
+                 + 0.44 * ringNoise(shapedPhi + 0.75, 23.0, 0.720 + uTime * 0.039, seed + 25.0);
+    float ray2 = smoothstep(0.25, 0.75, fieldB);
+
+    float fieldC = 0.58 * ringNoise(shapedPhi - 0.95, 6.0, 0.580 + uTime * 0.036, seed + 26.0)
+                 + 0.42 * ringNoise(shapedPhi - 0.95, 17.0, 0.210 - uTime * 0.043, seed + 27.0);
+    float ray3 = smoothstep(0.25, 0.75, fieldC);
+
+    float rayAvg = (ray1 + ray2 + ray3) / 3.0;
+    float strAvg = (str1 + str2 + str3) / 3.0;
+    float riseBase = smoothstep(0.05, 0.82, rayAvg * (0.30 + 0.70 * strAvg) + 0.22 * events);
+    float redMask = 0.30 + 0.70 * riseBase;
+
+    // Per-strand, ray-driven top heights. Each strand fades at its own ceiling, so
+    // tall dry rays, low sheets and surge-driven plumes coexist across the oval
+    // instead of all following one smooth topLimit.
+    float top1 = clamp(0.80 + 0.17 * smoothstep(0.10, 0.85, ray1 * (0.35 + 0.65 * str1) + 0.25 * events) + 0.035 * nC1, 0.68, 0.97);
+    float top2 = clamp(0.82 + 0.15 * smoothstep(0.10, 0.85, ray2 * (0.35 + 0.65 * str2) + 0.25 * events) + 0.035 * nC2, 0.70, 0.97);
+    float top3 = clamp(0.78 + 0.18 * smoothstep(0.10, 0.85, ray3 * (0.35 + 0.65 * str3) + 0.25 * events) + 0.035 * nC3, 0.66, 0.97);
+
+    float topD = mix(0.62, 0.90, smoothstep(0.10, 0.85, rayAvg + 0.20 * events));
+    // A whisper of fine shimmer: enough to feel alive up close without strobing.
+    // Reduce Motion freezes uTime, so it disappears cleanly.
+    float shimmer = 0.95 + 0.05 * sin(uTime * 1.35 + shapedPhi * 5.0 + fieldA * 4.0);
 
     vec3 accum = vec3(0.0);
     float trans = 1.0;
@@ -241,42 +332,47 @@ const FRAGMENT_SHADER = /* glsl */ `
       // Colatitude from the same geomagnetic pole as the reference footprint.
       float theta = atan(length(dir.xz), max(abs(dir.y), 1e-4));
 
-      // Fold field: smooth undulations advected around the oval and sheared by
-      // height. The sheets below are level sets of (theta - centre - fold), so
-      // this is what makes them lean, ripple and overlap with altitude.
-      float foldA = ringNoise(refPhi, 4.5, h * 0.24 + uTime * 0.044, seed + 5.0) - 0.5;
-      float foldB = ringNoise(refPhi, 9.0, h * 0.46 - uTime * 0.060, seed + 9.0) - 0.5;
-      float fold = 0.080 * foldA + 0.030 * foldB;
+      // Two advecting fold fields (flow layer 2) shared by all strands. They
+      // shift the strand centres with altitude so curtains lean, kink and
+      // overlap, while each strand's own centre/lean breaks parallelism.
+      float foldA = (ringNoise(shapedPhi, 4.5, h * 0.24 + uTime * 0.044, seed + 5.0) - 0.5) * 2.0;
+      float foldB = (ringNoise(shapedPhi, 9.0, h * 0.46 - uTime * 0.060, seed + 9.0) - 0.5) * 2.0;
+      float fold = 0.085 * foldA + 0.032 * foldB;
       float d = theta - thetaCenter - fold; // negative = poleward, positive = equatorward
 
-      // Conservative band reject before the sheet envelopes are evaluated.
-      if (d > 0.26 || d < -0.16) continue;
+      // Conservative band reject: wide enough for wander, surge shifts and the
+      // outer strand's Gaussian tail before the strand envelopes are evaluated.
+      if (d > 0.42 || d < -0.28) continue;
 
-      float widthEq = 0.070 + 0.055 * act;
-      float widthPole = 0.032 + 0.022 * act;
       float width = d > 0.0 ? widthEq : widthPole;
       float oval = exp(-(d * d) / (width * width));
 
-      // Near the foot the curtain stays mostly continuous; higher up only the
-      // stronger ray bundles remain. groupMask carves the slower gaps.
-      float rayFloor = mix(0.16, 0.03, smoothstep(0.06, 0.55, h));
-      // A whisper of fine shimmer: enough to feel alive up close without
-      // ever strobing. Reduce Motion freezes uTime, so it disappears cleanly.
-      float shimmer = 0.94 + 0.06 * sin(uTime * 1.35 + refPhi * 5.0 + rayField * 4.0);
-      float ray = (rayFloor + (1.0 - rayFloor) * rayShape) * (0.16 + 0.84 * groupMask) * shimmer;
+      // Folded strand ridges: individual centres wander, widths change and each
+      // strand leans by a different amount with height.
+      float dd1 = d - c1 - lean1 * h;
+      float dd2 = d - c2 - lean2 * h;
+      float dd3 = d - c3 - lean3 * h;
+      float s1 = exp(-(dd1 * dd1) / (w1 * w1));
+      float s2 = exp(-(dd2 * dd2) / (w2 * w2));
+      float s3 = exp(-(dd3 * dd3) / (w3 * w3));
 
-      // Two broad folded curtains: a narrower poleward sheet and a wider
-      // equatorward one. Their soft Gaussian ridges are wide enough to sample
-      // cleanly at every tier while their undulation gives folds and parallax.
-      float sheetOffset = 0.030 * foldA + 0.012 * foldB;
-      float s1 = exp(-pow((d + 0.006 + sheetOffset) / 0.024, 2.0));
-      float s2 = exp(-pow((d - 0.048 - sheetOffset * 0.8) / 0.036, 2.0)) * 0.65;
-      float sheets = (s1 + s2) * (0.62 + 0.38 * patchV);
+      // Ray coverage fades toward the top; strands use different ray fields and
+      // strengths, so gaps and bright bundles do not coincide.
+      float rayFloor = mix(rayFloorBase, 0.03, smoothstep(0.06, 0.55, h));
+      float cov1 = (rayFloor + (1.0 - rayFloor) * ray1) * str1;
+      float cov2 = (rayFloor + (1.0 - rayFloor) * ray2) * str2;
+      float cov3 = (rayFloor + (1.0 - rayFloor) * ray3) * str3;
 
-      // Altitude envelope: soft foot and a ray-dependent ragged top. Density
-      // reaches zero before the outer shell boundary, so no geometric rim shows.
-      float vert = smoothstep(0.0, 0.065, h) * (1.0 - smoothstep(topLimit - 0.42, topLimit, h));
-      float dens = (oval * 0.06 * (0.35 + 0.65 * groupMask) + sheets * ray) * bright * vert * night;
+      // Each strand has its own soft vertical cut-off.
+      float vBase = smoothstep(0.0, 0.06, h);
+      float vert1 = vBase * (1.0 - smoothstep(top1 - 0.50, top1, h));
+      float vert2 = vBase * (1.0 - smoothstep(top2 - 0.50, top2, h));
+      float vert3 = vBase * (1.0 - smoothstep(top3 - 0.50, top3, h));
+      float vertD = vBase * (1.0 - smoothstep(topD - 0.42, topD, h));
+
+      float glowGroup = 0.35 + 0.65 * clamp(max(str1, max(str2, str3)), 0.0, 1.0);
+      float dens = (oval * 0.055 * glowGroup * vertD
+                  + (s1 * cov1 * vert1 + 0.72 * s2 * cov2 * vert2 + 0.55 * s3 * cov3 * vert3)) * bright * night;
 
       if (dens > 0.0015) {
         // Emission by altitude: atomic oxygen green (557.7 nm) fills the lower
@@ -286,14 +382,14 @@ const FRAGMENT_SHADER = /* glsl */ `
         float red = smoothstep(0.28, 0.58, h) * (1.0 - smoothstep(0.76, 1.0, h));
         float violet = exp(-h * 14.0);
 
-        vec3 greenCol = mix(vec3(0.015, 0.80, 0.22), vec3(0.20, 1.00, 0.34), 0.30 + 0.50 * rayShape);
+        vec3 greenCol = mix(vec3(0.015, 0.80, 0.22), vec3(0.20, 1.00, 0.34), 0.30 + 0.50 * rayAvg);
         vec3 redCol = mix(vec3(0.82, 0.035, 0.11), vec3(1.00, 0.11, 0.26), 0.32 + 0.48 * patchV);
         vec3 violetCol = vec3(0.22, 0.12, 1.00);
 
         vec3 emission = greenCol * green
-                      + redCol * red * redMask * (0.28 + 0.38 * act + 0.20 * patchV)
+                      + redCol * red * redMask * (0.28 + 0.38 * act + 0.20 * patchV + 0.18 * events)
                       + violetCol * violet * 0.26;
-        emission *= actGain;
+        emission *= actGain * shimmer;
 
         float wgt = dens * dt;
         accum += trans * emission * wgt;
@@ -307,13 +403,18 @@ const FRAGMENT_SHADER = /* glsl */ `
     }
 
     gl_FragColor = vec4(accum * uIntensity * uVisibility, 0.0);
+
   }
 `
 
-/** Steps and ray detail per quality tier. The shader's loop cap is 48. */
+/**
+ * Steps and ray detail per quality tier. High/Ultra enable the finest filament
+ * octave (`uDetail > 0.75`); Low/Medium skip it because it is sub-pixel along
+ * the limb at the default view. The shader's loop cap is 48.
+ */
 function qualitySettings(quality: QualityLevel): { steps: number; detail: number } {
   if (quality === 'low') return { steps: 18, detail: 0 }
-  if (quality === 'medium') return { steps: 32, detail: 0.55 }
+  if (quality === 'medium') return { steps: 32, detail: 0 }
   if (quality === 'high') return { steps: 40, detail: 1 }
   return { steps: 48, detail: 1 }
 }
@@ -323,7 +424,7 @@ function qualitySettings(quality: QualityLevel): { steps: number; detail: number
  * radii, so the gain is larger than the old surface shader's multiplier. The
  * shader's gentle self-absorption coefficient is the 2.2 in `exp(-wgt * 2.2)`.
  */
-const AURORA_INTENSITY = 32
+const AURORA_INTENSITY = 30
 
 interface AuroraProps {
   radius: number
@@ -376,7 +477,7 @@ export function Aurora({
           uTime: { value: 0 },
           uActivity: { value: activity },
           uIntensity: { value: AURORA_INTENSITY },
-          uDetail: { value: 0.55 },
+          uDetail: { value: 0 },
           uVisibility: { value: 0 },
           uSteps: { value: 32 },
           uBaseRadius: { value: baseRadius },
