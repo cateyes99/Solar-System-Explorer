@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
 import {
   ATMOSPHERE_NIGHT_FLOOR,
+  AURORA_VIEW_DIRECTION,
+  AURORA_VIEW_RADII,
   DEFAULT_AURORA_ACTIVITY,
   DEFAULT_AURORA_ATMOSPHERE_SCALE,
   DEFAULT_AURORA_NIGHT_HAZE_SCALE,
@@ -23,6 +25,14 @@ test('aurora defaults keep the intended atmosphere policy', () => {
   // The equinox aurora view lowers the whole atmosphere so the limb's sunset
   // halo does not compete with the curtains (0 = fully hidden fallback).
   assert.equal(DEFAULT_AURORA_ATMOSPHERE_SCALE, 0.18)
+})
+
+test('the aurora camera shot stays clear of the volume and looks at the night side', () => {
+  // Outside the outer shell (1.13 + terrain peak at full relief < 1.36 radii).
+  assert.ok(AURORA_VIEW_RADII > 3)
+  assert.ok(AURORA_VIEW_DIRECTION[0] > 0, 'the camera must sit on the night (+X) side')
+  const length = Math.hypot(...AURORA_VIEW_DIRECTION)
+  assert.ok(length > 0 && Number.isFinite(length))
 })
 
 test('the atmosphere override is the identity outside Solo Earth auroras', () => {

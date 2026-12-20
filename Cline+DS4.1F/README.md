@@ -53,7 +53,8 @@ unavailable the app automatically switches to a polished 2D orrery with the same
   costs anything while you study Earth. The camera orbits the globe and zooms down to its
   surface — mountains included — but can never pass inside it.
 - In Solo Earth mode, **Aurora Borealis and Aurora Australis** shimmer over the north and south
-  geomagnetic ovals — green lower curtains, crimson ray tops and soft diffuse glows, visible
+  geomagnetic ovals as a soft, volumetric aurora — a ray-marched density medium with folded
+  green curtains, crimson ray tops, drifting ray bundles and travelling bright patches, visible
   only on the night side. **Aurora activity** widens the ovals and strengthens the midnight
   bulge, and **Fly to the auroras** frames both hemispheres in one balanced night-side view.
   While auroras are shown, the night-side atmosphere haze is dimmed automatically (configurable
@@ -185,8 +186,9 @@ the science.
 - **Illustrative:** the auroras are a physically motivated visualisation rather than a
   forecast or a reproduction of live space weather. The two ovals sit around a tilted
   geomagnetic dipole, are gated to the night side and use the characteristic oxygen-green
-  lower border and red upper emission, but their brightness and activity follow the viewer's
-  slider rather than a real geomagnetic index. Solo Earth presents the globe at an equinox
+  lower border and red upper emission, but the curtains are a procedural volumetric visualisation
+  (there is no magnetohydrodynamic simulation behind them), and their brightness and activity
+  follow the viewer's slider rather than a real geomagnetic index. Solo Earth presents the globe at an equinox
   (axis upright and perpendicular to the sunlight) so both hemispheres have a night side to
   show; the date and activity do not claim to reproduce a particular event.
 - **Hypothetical:** everything in *What If?* is clearly labelled as an educational simulation.

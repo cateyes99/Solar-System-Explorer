@@ -43,16 +43,22 @@ export const DEFAULT_AURORA_NIGHT_HAZE_SCALE = 0.15
  */
 export const DEFAULT_AURORA_ATMOSPHERE_SCALE = 0.18
 
-/** The dedicated "Fly to the auroras" camera shot, in Earth radii. */
-export const AURORA_VIEW_RADII = 4.4
+/**
+ * The dedicated "Fly to the auroras" camera shot, in Earth radii. Far enough
+ * that both limb-hugging ovals clear the top header and bottom time bar in the
+ * default desktop layout, close enough for the curtains to read clearly.
+ */
+export const AURORA_VIEW_RADII = 4.75
 
 /**
  * Direction from Earth's centre to the camera for the aurora shot, in world
  * space. Solo Earth's night side is +X (the light is at the origin, Earth at
  * `SOLO_EARTH_POSITION`), and in the equinox orientation both ovals arch across
- * that hemisphere from a near-equatorial viewpoint.
+ * that hemisphere. A little elevation and a slight swing toward dusk give the
+ * volumetric curtains more depth than a dead-on equatorial view while keeping
+ * both hemispheres in frame.
  */
-export const AURORA_VIEW_DIRECTION: [number, number, number] = [1, 0.05, 0]
+export const AURORA_VIEW_DIRECTION: [number, number, number] = [1, 0.1, 0.28]
 
 /** Geomagnetic north pole (the centred dipole, not the wandering magnetic pole). */
 export const GEOMAGNETIC_NORTH_POLE_LAT = 80.7
