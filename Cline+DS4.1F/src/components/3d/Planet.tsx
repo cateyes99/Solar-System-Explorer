@@ -44,6 +44,7 @@ import {
   type SeafloorBinding,
 } from './terrain'
 import { Atmosphere } from './Atmosphere'
+import { Aurora } from './Aurora'
 import { Clouds } from './Clouds'
 import { EarthMap } from './EarthMap'
 import { Ocean } from './Ocean'
@@ -58,6 +59,10 @@ import {
   WIDE_VIEW_FADE_IN_RADII,
   WIDE_VIEW_FADE_OUT_RADII,
 } from './constants'
+import {
+  DEFAULT_AURORA_ACTIVITY,
+  auroraAtmosphereOverride,
+} from '../../utils/aurora'
 
 /** Our Moon is a real body with its own panel, so it needs a satellite record. */
 const EARTHS_MOON: SatelliteDefinition = {
@@ -205,6 +210,17 @@ export function Planet({
   const showCapitalNames = useSimulationStore((state) =>
     body.id === 'earth' ? state.showCapitalNames : false,
   )
+  // The aurora layer exists only on Solo Earth. The selectors return constants
+  // for every other body and for full-system Earth, so toggling auroras never
+  // re-renders the rest of the Solar System.
+  const showAurora = useSimulationStore((state) =>
+    body.id === 'earth' && solo ? state.showAurora : false,
+  )
+  const auroraActivity = useSimulationStore((state) =>
+    body.id === 'earth' && solo ? state.auroraActivity : DEFAULT_AURORA_ACTIVITY,
+  )
+  const auroraNightHazeScale = useSimulationStore((state) => state.auroraNightHazeScale)
+  const auroraAtmosphereScale = useSimulationStore((state) => state.auroraAtmosphereScale)
   const setHovered = useSimulationStore((state) => state.setHovered)
   const selectBody = useSimulationStore((state) => state.selectBody)
   const registerDiscovery = useSimulationStore((state) => state.registerDiscovery)
@@ -214,6 +230,26 @@ export function Planet({
   // The cloud deck is scaled by the panel's opacity slider: 0% clears the clouds
   // away entirely, 100% leaves the full shipped deck.
   const cloudOpacity = (visuals.clouds?.opacity ?? 1) * cloudOpacitySetting
+  /**
+   * Solo Earth is presented at an equinox, with its spin axis upright and
+   * perpendicular to the sunlight. In the pinned scene the ordinary 23.44° tilt
+   * would freeze Earth at one solstice — leaving one auroral oval in perpetual
+   * daylight — and with no orbit or ecliptic drawn, the tilt has no other visual
+   * referent. Setting it aside gives both hemispheres equal night and a balanced
+   * view of the two ovals. Full-system Earth keeps its real axial tilt.
+   */
+  const soloUpright = body.id === 'earth' && solo
+  const effectiveTiltRad = (soloUpright ? 0 : body.axialTiltDeg) * (Math.PI / 180)
+  // While the aurora layer is on, the atmosphere's night-side floor is dimmed
+  // (and, via the config fallback, the whole haze can be scaled or removed).
+  // The stored slider is never touched; every other body gets (1, 1).
+  const auroraAtmosphere = auroraAtmosphereOverride(
+    body.id === 'earth' && solo,
+    showAurora,
+    auroraNightHazeScale,
+    auroraAtmosphereScale,
+  )
+  const effectiveAtmosphereOpacity = atmosphereOpacity * auroraAtmosphere.atmosphereScale
   const sizeMultiplier = whatIfId === 'earth-jupiter-size' && body.id === 'earth' ? 11 : 1
   const radius = bodyRadius(body, scaleMode, customScale, orbitModel) * sizeMultiplier
   /**
@@ -591,7 +627,7 @@ export function Planet({
 
   return (
     <group ref={orbitRef}>
-      <group ref={tiltRef} rotation={[0, 0, body.axialTiltDeg * (Math.PI / 180)]}>
+      <group ref={tiltRef} rotation={[0, 0, effectiveTiltRad]}>
         <group ref={spinRef} scale={flattenScale}>
           <mesh
             ref={surfaceMeshRef}
@@ -688,8 +724,9 @@ export function Planet({
               radius={radius}
               visuals={visuals.atmosphere}
               sunPosition={SUN_POSITION}
-              opacity={atmosphereOpacity}
+              opacity={effectiveAtmosphereOpacity}
               shellLift={terrain?.peakRadius ?? 0}
+              nightHazeScale={auroraAtmosphere.nightHazeScale}
             />
           ) : null}
           {visuals.nightLights ? (
@@ -708,6 +745,21 @@ export function Planet({
           ) : null}
         </group>
       </group>
+
+      {/* Aurora Borealis and Aurora Australis. The layer is a sibling of the
+          globe, because its sun-synchronous frame follows the magnetic pole in
+          world space rather than rigidly inheriting the spin. */}
+      {showAurora ? (
+        <Aurora
+          radius={radius}
+          terrainPeak={terrain?.peakRadius ?? 0}
+          uvOffsetU={visuals.textureOffsetU}
+          quality={quality}
+          reducedMotion={reducedMotion}
+          activity={auroraActivity}
+          spinRef={spinRef}
+        />
+      ) : null}
 
       {/* Selection ring, drawn flat on the ecliptic so it reads as an orbit marker. */}
       <mesh ref={focusRingRef} geometry={focusRingGeometry} rotation={[-Math.PI / 2, 0, 0]} visible={false}>

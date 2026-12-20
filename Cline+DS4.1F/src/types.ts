@@ -223,6 +223,18 @@ export interface CameraRequest {
   targetId: FocusTargetId | null
   mode: CameraMode
   distanceScale: number
+  /**
+   * Optional exact framing distance in body radii. Used by composed shots such
+   * as Solo Earth's aurora view, where the ordinary `radius × distanceScale +
+   * radius × 0.9 + 0.35` framing would leave too much empty space and varies
+   * with the selected scale mode.
+   */
+  distanceRadii?: number
+  /**
+   * Optional world-space direction from the target towards the camera. Without
+   * it a flight keeps the viewer's current approach direction.
+   */
+  direction?: [number, number, number]
 }
 
 export interface TimeSpeedOption {

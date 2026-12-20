@@ -142,14 +142,23 @@ export function CameraController() {
       const worldPosition = getBodyWorldPosition(targetId, tmp.current)
       if (worldPosition) {
         const radius = visualRadiusOf(targetId, scaleMode, customScale, orbitModel, spacecraftScale)
-        const direction = camera.position.clone().sub(worldPosition)
+        // A composed shot may name its own viewing direction (for example Solo
+        // Earth's night-side aurora view); every ordinary focus keeps the
+        // viewer's current approach direction and its slight elevation above
+        // the orbit plane.
+        const direction = cameraRequest?.direction
+          ? new Vector3(...cameraRequest.direction)
+          : camera.position.clone().sub(worldPosition)
         if (direction.lengthSq() < 1e-6) direction.set(0.62, 0.42, 0.72)
         direction.normalize()
-        // Always keep a little height so we look down on the orbit plane.
-        direction.y = Math.max(direction.y, 0.24)
-        direction.normalize()
+        if (!cameraRequest?.direction) {
+          direction.y = Math.max(direction.y, 0.24)
+          direction.normalize()
+        }
         const distanceScale = cameraRequest?.distanceScale ?? 6
-        const distance = radius * distanceScale + radius * 0.9 + 0.35
+        const distance = cameraRequest?.distanceRadii
+          ? radius * cameraRequest.distanceRadii
+          : radius * distanceScale + radius * 0.9 + 0.35
         destination = {
           position: worldPosition.clone().addScaledVector(direction, distance),
           target: worldPosition.clone(),

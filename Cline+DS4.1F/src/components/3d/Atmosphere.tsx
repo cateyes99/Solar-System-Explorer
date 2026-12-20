@@ -69,6 +69,14 @@ const fragmentShader = /* glsl */ `
   uniform float uAerialStrength;
   uniform float uShellScale;
   uniform float uOpacity;
+  /*
+   * Scale on the night-side floor only. The original shader keeps a 12% glow
+   * even in deep night, which puts a blue halo exactly where an aurora is most
+   * visible. 1 reproduces the original atmosphere exactly; Solo Earth's aurora
+   * layer lowers it so the day-side air and the night-side auroras can share
+   * the frame. Applied to the halo and the veil alike.
+   */
+  uniform float uNightHazeScale;
   /* 0 = the ring under the planet, 1 = the faint tint over the disc. */
   uniform float uDiscOnly;
   uniform vec3 uSunPosition;
@@ -144,8 +152,12 @@ const fragmentShader = /* glsl */ `
     float mie = miePhase(cosTheta, uMieG) * uMieIntensity;
     vec3 scatter = sky * rayleigh * day + mix(vec3(1.0), uSunsetColor, twilight) * mie * day;
 
-    // A whisper of airglow keeps the night limb from going fully black.
-    float light = 0.12 + 0.88 * day;
+    // A whisper of airglow keeps the night limb from going fully black. The
+    // original factor was 0.12 + 0.88 * day = mix(0.12, 1.0, day); keeping the
+    // same expression with the floor scaled preserves the exact daytime look
+    // when uNightHazeScale is 1 and lets the aurora layer leave the night sky
+    // dark enough for its curtains to read cleanly.
+    float light = mix(0.12 * uNightHazeScale, 1.0, day);
     // The **halo** (uDiscOnly = 0). This shell is drawn back-face, so its
     // fragment is the *far* face of the chord — behind whatever surface is
     // there. The opaque surface has already written depth, so the halo is culled
@@ -192,6 +204,12 @@ interface AtmosphereProps {
    * stand outside the atmosphere they are supposed to be inside.
    */
   shellLift?: number
+  /**
+   * Scale on the night-side part of the atmosphere glow (0…1). 1 keeps the
+   * original look; Solo Earth lowers it while auroras are active so the blue
+   * night halo does not wash out the curtains. The daytime limb is untouched.
+   */
+  nightHazeScale?: number
 }
 
 /** The radii of the two shells, as multiples of the planet's own radius. */
@@ -232,8 +250,15 @@ export function Atmosphere({
   opacity = 1,
   sunPosition,
   shellLift = 0,
+  nightHazeScale = 1,
 }: AtmosphereProps) {
   const meshRef = useRef<Mesh>(null)
+  // Eased toward the props in useFrame so turning auroras on or off crossfades
+  // the night halo and the whole-atmosphere fallback scale instead of popping.
+  // Both start at their current props, so mounting Earth with auroras already
+  // on has no visible first-frame flash.
+  const nightHaze = useRef(nightHazeScale)
+  const currentOpacity = useRef(opacity)
   const density = visuals.density ?? DEFAULT_DENSITY
   const mieG = visuals.mieG ?? DEFAULT_MIE_G
   const sunsetStrength = visuals.sunsetStrength ?? DEFAULT_SUNSET_STRENGTH
@@ -254,7 +279,8 @@ export function Atmosphere({
         uSunsetStrength: { value: sunsetStrength },
         uAerialStrength: { value: aerialStrength },
         uShellScale: { value: RIM_SHELL + shellLift },
-        uOpacity: { value: opacity },
+        uOpacity: { value: currentOpacity.current },
+        uNightHazeScale: { value: nightHaze.current },
         uDiscOnly: { value: 0 },
         uSunPosition: { value: sunPosition.clone() },
       },
@@ -284,7 +310,8 @@ export function Atmosphere({
         uSunsetStrength: { value: sunsetStrength },
         uAerialStrength: { value: aerialStrength },
         uShellScale: { value: HAZE_SHELL + shellLift },
-        uOpacity: { value: opacity },
+        uOpacity: { value: currentOpacity.current },
+        uNightHazeScale: { value: nightHaze.current },
         uDiscOnly: { value: 0 },
         uSunPosition: { value: sunPosition.clone() },
       },
@@ -313,7 +340,8 @@ export function Atmosphere({
         uSunsetStrength: { value: sunsetStrength },
         uAerialStrength: { value: aerialStrength },
         uShellScale: { value: HAZE_SHELL + shellLift },
-        uOpacity: { value: opacity },
+        uOpacity: { value: currentOpacity.current },
+        uNightHazeScale: { value: nightHaze.current },
         uDiscOnly: { value: 1 },
         uSunPosition: { value: sunPosition.clone() },
       },
@@ -326,17 +354,28 @@ export function Atmosphere({
 
   // The Sun barely moves, but keeping the uniform fresh costs nothing and keeps
   // the terminator correct in every scale mode.
-  useFrame(() => {
+  useFrame((_, delta) => {
+    // Ease the night floor; at 60 fps this settles in about a quarter of a
+    // second, and it is a pure uniform write — no material rebuild.
+    const ease = 1 - Math.exp(-Math.min(delta, 0.1) * 8)
+    nightHaze.current += (nightHazeScale - nightHaze.current) * ease
+    if (Math.abs(nightHazeScale - nightHaze.current) < 1e-4) nightHaze.current = nightHazeScale
+    currentOpacity.current += (opacity - currentOpacity.current) * ease
+    if (Math.abs(opacity - currentOpacity.current) < 1e-4) currentOpacity.current = opacity
+
     material.uniforms.uSunPosition.value.copy(sunPosition)
-    material.uniforms.uOpacity.value = opacity
+    material.uniforms.uOpacity.value = currentOpacity.current
     material.uniforms.uShellScale.value = RIM_SHELL + shellLift
+    material.uniforms.uNightHazeScale.value = nightHaze.current
     if (hazeMaterial) {
       hazeMaterial.uniforms.uSunPosition.value.copy(sunPosition)
-      hazeMaterial.uniforms.uOpacity.value = opacity
+      hazeMaterial.uniforms.uOpacity.value = currentOpacity.current
       hazeMaterial.uniforms.uShellScale.value = HAZE_SHELL + shellLift
+      hazeMaterial.uniforms.uNightHazeScale.value = nightHaze.current
     }
     discMaterial.uniforms.uSunPosition.value.copy(sunPosition)
-    discMaterial.uniforms.uOpacity.value = opacity
+    discMaterial.uniforms.uOpacity.value = currentOpacity.current
+    discMaterial.uniforms.uNightHazeScale.value = nightHaze.current
     // The veil's own shell scale, matching its mesh (see the render below): it
     // is what `rPlanet` is derived from, so it has to agree with the geometry.
     discMaterial.uniforms.uShellScale.value = HAZE_SHELL + shellLift
