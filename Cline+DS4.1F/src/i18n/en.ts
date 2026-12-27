@@ -319,6 +319,9 @@ export const en = {
   'settings.auroraActivity': 'Aurora activity',
   'settings.auroraActivityHint':
     'How far the ovals reach toward the equator. Quiet keeps them narrow and mostly green; active widens them and strengthens the crimson tops.',
+  'settings.auroraVariation': 'Belt variation',
+  'settings.auroraVariationHint':
+    'How strongly multi-octave waves travelling along each belt bend its path and pulse its brightness over time. 0% is a calm, nearly steady belt; 100% gives strong bends, widening patches, bright/dark surges and ragged curtain tops.',
   'settings.auroraView': 'Fly to the auroras',
   'settings.auroraSoloOnly': 'Turn on Solo Earth mode to see the auroras.',
   'settings.scaleSection': 'Scale, layers and camera',

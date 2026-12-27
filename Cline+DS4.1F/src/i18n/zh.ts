@@ -317,6 +317,9 @@ export const zh: Record<TranslationKey, string> = {
   'settings.auroraActivity': '极光活动强度',
   'settings.auroraActivityHint':
     '极光卵向赤道扩展的程度。平静时它们较窄且以绿色为主；活跃时会变宽，并增强顶部的深红色。',
+  'settings.auroraVariation': '极光带变化',
+  'settings.auroraVariationHint':
+    '沿极光带传播的多倍频波使其路径弯曲、亮度随时间脉动的强度。0% 是平稳平静的光带；100% 会出现强烈的弯折、局部展宽、明暗涌动和参差不齐的帘幕顶部。',
   'settings.auroraView': '飞往极光视角',
   'settings.auroraSoloOnly': '开启地球独显模式后即可看到极光。',
   'settings.scaleSection': '比例、图层和镜头',

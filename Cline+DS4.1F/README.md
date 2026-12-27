@@ -55,8 +55,11 @@ unavailable the app automatically switches to a polished 2D orrery with the same
 - In Solo Earth mode, **Aurora Borealis and Aurora Australis** shimmer over the north and south
   geomagnetic ovals as a soft, volumetric aurora — a ray-marched density medium with irregular
   folded green curtains, crimson ray tops, drifting ray bundles, breaking strands and seeded
-  substorm surges, visible only on the night side. **Aurora activity** widens the ovals and strengthens the midnight
-  bulge, and **Fly to the auroras** frames both hemispheres in one balanced night-side view.
+  substorm surges, visible only on the night side. **Aurora activity** widens the ovals and
+  strengthens the midnight bulge; **Belt variation** controls how strongly multi-octave waves
+  travelling along each belt bend its path and pulse its width, brightness and ragged curtain
+  tops over time (0% is calm, 60% is the default, 100% is the strongest variation); and
+  **Fly to the auroras** frames both hemispheres in one balanced night-side view.
   While auroras are shown, the night-side atmosphere haze is dimmed automatically (configurable
   in `public/config.jsonc`) so its blue and sunset halo does not wash out the curtains.
 - Hover anything for a subtle highlight, a name label and a pointer cursor.

@@ -75,6 +75,7 @@ const VERTEX_SHADER = /* glsl */ `
 const FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uActivity;
+  uniform float uVariation;
   uniform float uIntensity;
   uniform float uDetail;
   uniform float uVisibility;
@@ -171,6 +172,15 @@ const FRAGMENT_SHADER = /* glsl */ `
     float act = clamp(uActivity, 0.0, 1.0);
     float actGain = mix(0.72, 1.12, act);
 
+    // Belt variation: 0 keeps a calm, slow belt; 1 gives the strongest
+    // travelling bends, width changes, brightness pulses and ragged ray tops.
+    // The shape clock accelerates slightly with the slider as well as the
+    // amplitude, so the difference is visible in motion as well as in stills.
+    float variation = clamp(uVariation, 0.0, 1.0);
+    float vt = uTime * mix(0.50, 1.40, variation);
+    float varAmp = mix(0.30, 1.45, variation);
+    float eventAmp = mix(0.45, 1.30, variation);
+
     // --- Footprint reference direction ---------------------------------------
     // The line of sight cuts across many latitudes and longitudes while it
     // travels through the shell. The shape fields are anchored to where the ray
@@ -188,12 +198,30 @@ const FRAGMENT_SHADER = /* glsl */ `
     float seed = hemi > 0.0 ? 0.0 : 1.73;
 
     // --- Domain warp (flow layer 1) ------------------------------------------
-    // Periodic warp fields distort longitude before any shape is evaluated, so
-    // the outline is a scalloped, warped curve rather than a circle with small
-    // ripples added. The two warp octaves drift at different speeds.
-    float warpA = ringNoise(refPhi, 1.6, uTime * 0.030, seed + 40.0) - 0.5;
-    float warpB = ringNoise(refPhi, 3.7, uTime * 0.044, seed + 41.0) - 0.5;
-    float shapedPhi = refPhi + warpA * 1.9 + warpB * 0.75;
+    // Periodic multi-octave warp fields distort longitude before any shape is
+    // evaluated, so the outline is a scalloped, warped curve rather than a
+    // circle with small ripples added. Both warp octaves drift on the variation
+    // clock and scale with the variation amplitude.
+    float warpA = (ringNoise(refPhi, 1.6, vt * 0.030, seed + 40.0) - 0.5) * 2.0;
+    float warpB = (ringNoise(refPhi, 3.7, vt * 0.044, seed + 41.0) - 0.5) * 2.0;
+    float shapedPhi = refPhi + (warpA * 0.95 + warpB * 0.375) * varAmp;
+
+    // --- Travelling multi-octave belt waves ----------------------------------
+    // Three octaves of periodic value-noise fBm advected along the belt. The
+    // mid octave is domain-warped by the low octave, so crests bunch and spread
+    // irregularly rather than sliding as a rigid waveform. beltWave drives
+    // both lateral displacement and brightness/width/height modulation, giving
+    // the belt a coherent travelling pulse around its circumference.
+    float waveLow = (ringNoise(shapedPhi, 1.5, vt * 0.36, seed + 60.0) - 0.5) * 2.0;
+    float wavePhi = shapedPhi + 0.35 * waveLow;
+    float waveMid = (ringNoise(wavePhi, 3.7, vt * 0.52 + 3.0, seed + 61.0) - 0.5) * 2.0;
+    float waveHigh = (ringNoise(wavePhi - 0.25 * waveMid, 8.5, vt * 0.70 + 7.0, seed + 62.0) - 0.5) * 2.0;
+    float beltWave = 0.55 * waveLow + 0.30 * waveMid + 0.15 * waveHigh;
+    float beltPulse = clamp(0.5 + beltWave, 0.0, 1.0);
+    // At variation 0 both factors are exactly 1 (no added pulsing). At 0.6 the
+    // brightness pulses roughly 0.6–1.4× and strand presence 0.8–1.2×.
+    float beltBright = mix(1.0, 0.35 + 1.30 * beltPulse, variation);
+    float beltVisibility = mix(1.0, 0.60 + 0.80 * beltPulse, variation);
 
     // --- Seeded substorm / surge events --------------------------------------
     // Three independent cells cycle through random longitudes, widths, lifetimes
@@ -204,7 +232,7 @@ const FRAGMENT_SHADER = /* glsl */ `
       float fk = float(k);
       float period = 11.0 + 4.0 * fk;
       float offset = hash11(fk * 7.7 + seed * 3.1 + 1.3) * period;
-      float local = uTime + offset;
+      float local = vt + offset;
       float cycle = floor(local / period);
       float phase = fract(local / period);
       float hc = hash11(cycle * 1.73 + fk * 11.1 + seed * 5.3 + 2.0);
@@ -220,7 +248,7 @@ const FRAGMENT_SHADER = /* glsl */ `
       float amp = (0.35 + 0.65 * hash11(cycle * 4.7 + fk * 2.1 + seed * 1.7 + 4.0)) * envelope;
       events += cell * amp;
     }
-    events = clamp(events, 0.0, 1.5);
+    events = clamp(events * eventAmp, 0.0, 1.5);
 
     // --- Irregular oval centreline and local width ---------------------------
     float midnight = exp(-(refPhi * refPhi) / 1.25);
@@ -228,70 +256,78 @@ const FRAGMENT_SHADER = /* glsl */ `
                       + (0.020 + 0.055 * act) * midnight;
     // Active surge cells push the equatorward boundary outward locally.
     thetaCenter += events * (0.034 + 0.038 * act);
+    // Travelling multi-octave waves add a strong, time-varying lateral bend.
+    thetaCenter += varAmp * 0.070 * beltWave;
 
-    // Four scales of wander in the warped coordinate: large lobes, kinks and
+    // Three scales of wander in the warped coordinate: large lobes, kinks and
     // small waviness. sN has roughly [-0.5, 0.5] range, so amplitudes read
     // directly in radians (0.085 rad ≈ 4.9°).
-    float sN1 = (ringNoise(shapedPhi, 1.8, uTime * 0.034, seed + 1.0) - 0.5) * 2.0;
-    float sN2 = (ringNoise(shapedPhi, 4.3, uTime * 0.042, seed + 2.0) - 0.5) * 2.0;
-    float sN3 = (ringNoise(shapedPhi, 9.0, uTime * 0.055, seed + 3.0) - 0.5) * 2.0;
-    thetaCenter += 0.085 * sN1 + 0.044 * sN2 + 0.016 * sN3;
+    float sN1 = (ringNoise(shapedPhi, 1.8, vt * 0.034, seed + 1.0) - 0.5) * 2.0;
+    float sN2 = (ringNoise(shapedPhi, 4.3, vt * 0.042, seed + 2.0) - 0.5) * 2.0;
+    float sN3 = (ringNoise(shapedPhi, 9.0, vt * 0.055, seed + 3.0) - 0.5) * 2.0;
+    thetaCenter += varAmp * (0.085 * sN1 + 0.044 * sN2 + 0.016 * sN3);
 
-    // Local width modulation: sectors swell and pinch by roughly 0.65–1.5×.
+    // Local width modulation: sectors swell and pinch, with the travelling belt
+    // wave adding a synchronous widening/narrowing pulse.
     float widthNoise = 0.70 * sN2 + 0.45 * sN3;
-    float widthMod = clamp(1.0 + widthNoise + 0.45 * events, 0.62, 1.65);
+    float widthMod = clamp(1.0 + varAmp * widthNoise + 0.30 * varAmp * beltWave + 0.45 * events, 0.62, 1.78);
     float widthEq = (0.070 + 0.055 * act) * widthMod;
     float widthPole = (0.032 + 0.022 * act) * (0.75 + 0.35 * widthMod);
 
     // --- Broad brightness sectors -------------------------------------------
-    float patchV = smoothstep(0.22, 0.78, ringNoise(shapedPhi, 1.8, uTime * 0.018, seed + 14.0));
-    float bright = 0.45 + 0.55 * patchV + 0.20 * events;
+    float patchV = smoothstep(0.22, 0.78, ringNoise(shapedPhi, 1.8, vt * 0.018, seed + 14.0));
+    // beltBright is the time-varying intensity wave along the belt.
+    float bright = (0.45 + 0.55 * patchV + 0.20 * events) * beltBright;
 
     // --- Independent curtain strands -----------------------------------------
     // Each strand has its own wandering latitude offset, width, lean with height
     // and presence mask along the oval. Masks fade segments in and out, so the
     // strands break, overlap and re-form instead of staying two parallel lanes.
-    float nC1 = (ringNoise(shapedPhi, 2.4, uTime * 0.036, seed + 50.0) - 0.5) * 2.0;
-    float nC2 = (ringNoise(shapedPhi, 3.1, uTime * 0.041, seed + 51.0) - 0.5) * 2.0;
-    float nC3 = (ringNoise(shapedPhi, 2.0, uTime * 0.047, seed + 52.0) - 0.5) * 2.0;
-    float c1 = -0.030 + 0.070 * nC1;
-    float c2 = 0.038 + 0.090 * nC2;
-    float c3 = 0.085 + 0.110 * nC3;
-    float w1 = max(0.012, 0.022 + 0.014 * nC1);
-    float w2 = max(0.018, 0.034 + 0.024 * nC2);
-    float w3 = max(0.024, 0.048 + 0.032 * nC3);
-    float lean1 = 0.085 * nC1;
-    float lean2 = 0.085 * nC2;
-    float lean3 = 0.085 * nC3;
+    // Strand centres also ride the travelling belt wave, while their stronger
+    // independent wander scales with variation.
+    float strengthAmp = mix(0.45, 1.25, variation);
+    float nC1 = (ringNoise(shapedPhi, 2.4, vt * 0.036, seed + 50.0) - 0.5) * 2.0;
+    float nC2 = (ringNoise(shapedPhi, 3.1, vt * 0.041, seed + 51.0) - 0.5) * 2.0;
+    float nC3 = (ringNoise(shapedPhi, 2.0, vt * 0.047, seed + 52.0) - 0.5) * 2.0;
+    float c1 = -0.030 + varAmp * (0.070 * nC1 + 0.022 * beltWave);
+    float c2 = 0.038 + varAmp * (0.090 * nC2 + 0.020 * beltWave);
+    float c3 = 0.085 + varAmp * (0.110 * nC3 + 0.017 * beltWave);
+    float w1 = max(0.012, 0.022 + varAmp * 0.014 * nC1);
+    float w2 = max(0.018, 0.034 + varAmp * 0.024 * nC2);
+    float w3 = max(0.024, 0.048 + varAmp * 0.032 * nC3);
+    float lean1 = varAmp * 0.085 * nC1;
+    float lean2 = varAmp * 0.085 * nC2;
+    float lean3 = varAmp * 0.085 * nC3;
 
-    float nS1 = (ringNoise(shapedPhi + 0.8, 4.0, uTime * 0.045, seed + 53.0) - 0.5) * 2.0;
-    float nS2 = (ringNoise(shapedPhi - 0.6, 3.2, uTime * 0.038, seed + 54.0) - 0.5) * 2.0;
-    float nS3 = (ringNoise(shapedPhi + 1.9, 2.6, uTime * 0.030, seed + 55.0) - 0.5) * 2.0;
-    float str1 = 0.12 + 0.88 * smoothstep(-0.28, 0.26, nS1);
-    float str2 = 0.12 + 0.88 * smoothstep(-0.30, 0.28, nS2);
-    float str3 = 0.10 + 0.90 * smoothstep(-0.22, 0.32, nS3);
+    float nS1 = (ringNoise(shapedPhi + 0.8, 4.0, vt * 0.045, seed + 53.0) - 0.5) * 2.0;
+    float nS2 = (ringNoise(shapedPhi - 0.6, 3.2, vt * 0.038, seed + 54.0) - 0.5) * 2.0;
+    float nS3 = (ringNoise(shapedPhi + 1.9, 2.6, vt * 0.030, seed + 55.0) - 0.5) * 2.0;
+    float str1 = (0.12 + 0.88 * smoothstep(-0.28, 0.26, nS1 * strengthAmp)) * beltVisibility;
+    float str2 = (0.12 + 0.88 * smoothstep(-0.30, 0.28, nS2 * strengthAmp)) * beltVisibility;
+    float str3 = (0.10 + 0.90 * smoothstep(-0.22, 0.32, nS3 * strengthAmp)) * beltVisibility;
 
     // --- Independent ray fields ----------------------------------------------
     // Each strand samples its own ray bundles, so overlapping strands do not line
-    // up into one radial comb. Low z-dependence keeps bundles coherent through
-    // the column; time drift lets them form, split and dissolve.
+    // up into one radial comb. The ray coordinate rides the belt wave too, so
+    // bundles shift and rebuild along the circumference as the wave travels.
     float rayFloorBase = 0.16;
-    float rA1 = ringNoise(shapedPhi, 7.5, 0.110 + uTime * 0.062, seed + 21.0);
-    float rA2 = ringNoise(shapedPhi, 19.0, 0.370 - uTime * 0.045, seed + 22.0);
+    float rayPhi = shapedPhi + varAmp * 0.18 * beltWave;
+    float rA1 = ringNoise(rayPhi, 7.5, 0.110 + vt * 0.062, seed + 21.0);
+    float rA2 = ringNoise(rayPhi, 19.0, 0.370 - vt * 0.045, seed + 22.0);
     // The finest filament octave is reserved for High/Ultra. At Medium it is
     // finer than a pixel along the limb and only reads as beading under Bloom.
     float fineW = uDetail > 0.75 ? 0.16 * uDetail : 0.0;
     float rA3 = 0.5;
-    if (fineW > 0.0) rA3 = ringNoise(shapedPhi, 47.0, 0.810 + uTime * 0.058, seed + 23.0);
+    if (fineW > 0.0) rA3 = ringNoise(rayPhi, 47.0, 0.810 + vt * 0.058, seed + 23.0);
     float fieldA = (0.52 * rA1 + 0.32 * rA2 + fineW * rA3) / (0.84 + fineW);
     float ray1 = smoothstep(0.25, 0.75, fieldA);
 
-    float fieldB = 0.56 * ringNoise(shapedPhi + 0.75, 9.0, 0.340 - uTime * 0.051, seed + 24.0)
-                 + 0.44 * ringNoise(shapedPhi + 0.75, 23.0, 0.720 + uTime * 0.039, seed + 25.0);
+    float fieldB = 0.56 * ringNoise(rayPhi + 0.75, 9.0, 0.340 - vt * 0.051, seed + 24.0)
+                 + 0.44 * ringNoise(rayPhi + 0.75, 23.0, 0.720 + vt * 0.039, seed + 25.0);
     float ray2 = smoothstep(0.25, 0.75, fieldB);
 
-    float fieldC = 0.58 * ringNoise(shapedPhi - 0.95, 6.0, 0.580 + uTime * 0.036, seed + 26.0)
-                 + 0.42 * ringNoise(shapedPhi - 0.95, 17.0, 0.210 - uTime * 0.043, seed + 27.0);
+    float fieldC = 0.58 * ringNoise(rayPhi - 0.95, 6.0, 0.580 + vt * 0.036, seed + 26.0)
+                 + 0.42 * ringNoise(rayPhi - 0.95, 17.0, 0.210 - vt * 0.043, seed + 27.0);
     float ray3 = smoothstep(0.25, 0.75, fieldC);
 
     float rayAvg = (ray1 + ray2 + ray3) / 3.0;
@@ -299,17 +335,18 @@ const FRAGMENT_SHADER = /* glsl */ `
     float riseBase = smoothstep(0.05, 0.82, rayAvg * (0.30 + 0.70 * strAvg) + 0.22 * events);
     float redMask = 0.30 + 0.70 * riseBase;
 
-    // Per-strand, ray-driven top heights. Each strand fades at its own ceiling, so
-    // tall dry rays, low sheets and surge-driven plumes coexist across the oval
-    // instead of all following one smooth topLimit.
-    float top1 = clamp(0.80 + 0.17 * smoothstep(0.10, 0.85, ray1 * (0.35 + 0.65 * str1) + 0.25 * events) + 0.035 * nC1, 0.68, 0.97);
-    float top2 = clamp(0.82 + 0.15 * smoothstep(0.10, 0.85, ray2 * (0.35 + 0.65 * str2) + 0.25 * events) + 0.035 * nC2, 0.70, 0.97);
-    float top3 = clamp(0.78 + 0.18 * smoothstep(0.10, 0.85, ray3 * (0.35 + 0.65 * str3) + 0.25 * events) + 0.035 * nC3, 0.66, 0.97);
+    // Per-strand top heights. Each strand fades at its own ceiling, and the
+    // travelling belt wave lifts and drops all of them together, so curtain
+    // tops breathe with the wave while each strand keeps its own ragged height.
+    float topWave = varAmp * 0.050 * beltWave;
+    float top1 = clamp(0.80 + 0.17 * smoothstep(0.10, 0.85, ray1 * (0.35 + 0.65 * str1) + 0.25 * events) + 0.035 * varAmp * nC1 + topWave, 0.64, 0.98);
+    float top2 = clamp(0.82 + 0.15 * smoothstep(0.10, 0.85, ray2 * (0.35 + 0.65 * str2) + 0.25 * events) + 0.035 * varAmp * nC2 + topWave, 0.66, 0.98);
+    float top3 = clamp(0.78 + 0.18 * smoothstep(0.10, 0.85, ray3 * (0.35 + 0.65 * str3) + 0.25 * events) + 0.035 * varAmp * nC3 + topWave, 0.62, 0.98);
 
-    float topD = mix(0.62, 0.90, smoothstep(0.10, 0.85, rayAvg + 0.20 * events));
+    float topD = clamp(mix(0.62, 0.90, smoothstep(0.10, 0.85, rayAvg + 0.20 * events)) + 0.5 * topWave, 0.54, 0.94);
     // A whisper of fine shimmer: enough to feel alive up close without strobing.
     // Reduce Motion freezes uTime, so it disappears cleanly.
-    float shimmer = 0.95 + 0.05 * sin(uTime * 1.35 + shapedPhi * 5.0 + fieldA * 4.0);
+    float shimmer = 0.95 + 0.05 * sin(vt * 1.35 + shapedPhi * 5.0 + fieldA * 4.0);
 
     vec3 accum = vec3(0.0);
     float trans = 1.0;
@@ -335,14 +372,14 @@ const FRAGMENT_SHADER = /* glsl */ `
       // Two advecting fold fields (flow layer 2) shared by all strands. They
       // shift the strand centres with altitude so curtains lean, kink and
       // overlap, while each strand's own centre/lean breaks parallelism.
-      float foldA = (ringNoise(shapedPhi, 4.5, h * 0.24 + uTime * 0.044, seed + 5.0) - 0.5) * 2.0;
-      float foldB = (ringNoise(shapedPhi, 9.0, h * 0.46 - uTime * 0.060, seed + 9.0) - 0.5) * 2.0;
-      float fold = 0.085 * foldA + 0.032 * foldB;
+      float foldA = (ringNoise(shapedPhi, 4.5, h * 0.24 + vt * 0.044, seed + 5.0) - 0.5) * 2.0;
+      float foldB = (ringNoise(shapedPhi, 9.0, h * 0.46 - vt * 0.060, seed + 9.0) - 0.5) * 2.0;
+      float fold = varAmp * (0.085 * foldA + 0.032 * foldB);
       float d = theta - thetaCenter - fold; // negative = poleward, positive = equatorward
 
       // Conservative band reject: wide enough for wander, surge shifts and the
       // outer strand's Gaussian tail before the strand envelopes are evaluated.
-      if (d > 0.42 || d < -0.28) continue;
+      if (d > 0.58 || d < -0.36) continue;
 
       float width = d > 0.0 ? widthEq : widthPole;
       float oval = exp(-(d * d) / (width * width));
@@ -436,6 +473,11 @@ interface AuroraProps {
   reducedMotion: boolean
   /** 0…1 geomagnetic activity (the Settings slider / config value). */
   activity: number
+  /**
+   * 0…1 belt variation: how strongly travelling multi-octave waves displace
+   * the belt path and pulse its brightness over time (Settings slider/config).
+   */
+  variation: number
   /** Earth's spinning group, whose world rotation carries the dipole axis. */
   spinRef: RefObject<Group | null>
 }
@@ -447,6 +489,7 @@ export function Aurora({
   quality,
   reducedMotion,
   activity,
+  variation,
   spinRef,
 }: AuroraProps) {
   const meshRef = useRef<Mesh>(null)
@@ -476,6 +519,7 @@ export function Aurora({
         uniforms: {
           uTime: { value: 0 },
           uActivity: { value: activity },
+          uVariation: { value: variation },
           uIntensity: { value: AURORA_INTENSITY },
           uDetail: { value: 0 },
           uVisibility: { value: 0 },
@@ -550,6 +594,7 @@ export function Aurora({
     const uniforms = material.uniforms
     uniforms.uTime.value = elapsed.current
     uniforms.uActivity.value = activity
+    uniforms.uVariation.value = Math.max(0, Math.min(1, variation))
     uniforms.uDetail.value = spec.detail
     uniforms.uSteps.value = spec.steps
     uniforms.uVisibility.value = cameraFade * sizeFade

@@ -32,6 +32,11 @@
   // red; 1 expands them toward the equator and strengthens the midnight bulge
   // and crimson upper curtains. 0.68 is the default.
   "Earth Aurora Activity": 0.68,
+  // How strongly animated multi-octave waves along each belt displace its path
+  // and modulate brightness over time, 0 to 1. 0 keeps a calm, nearly steady
+  // belt; 0.6 (the default) gives clearly travelling bends and bright/dark
+  // pulses; 1 gives strong bends, widening patches, surges and ragged tops.
+  "Earth Aurora Variation": 0.6,
   // The atmosphere keeps a faint 12% glow even in deep night, which puts a blue
   // halo around the limb right where the aurora is most visible. While auroras
   // are shown, this scales that night-side floor only (0 to 1): 0.15 removes

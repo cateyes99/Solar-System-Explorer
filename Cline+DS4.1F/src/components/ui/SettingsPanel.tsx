@@ -36,6 +36,8 @@ export function SettingsPanel() {
   const toggleAurora = useSimulationStore((state) => state.toggleAurora)
   const auroraActivity = useSimulationStore((state) => state.auroraActivity)
   const setAuroraActivity = useSimulationStore((state) => state.setAuroraActivity)
+  const auroraVariation = useSimulationStore((state) => state.auroraVariation)
+  const setAuroraVariation = useSimulationStore((state) => state.setAuroraVariation)
   const focusAurora = useSimulationStore((state) => state.focusAurora)
   const quality = useSimulationStore((state) => state.quality)
   const setQuality = useSimulationStore((state) => state.setQuality)
@@ -169,6 +171,16 @@ export function SettingsPanel() {
                   onChange={setAuroraActivity}
                   format={(value) => `${Math.round(value * 100)}%`}
                   hint={t('settings.auroraActivityHint')}
+                />
+                <SliderRow
+                  label={t('settings.auroraVariation')}
+                  value={auroraVariation}
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  onChange={setAuroraVariation}
+                  format={(value) => `${Math.round(value * 100)}%`}
+                  hint={t('settings.auroraVariationHint')}
                 />
                 <div className="px-2 pb-1 pt-1">
                   <ToolbarButton

@@ -61,6 +61,7 @@ import {
 } from './constants'
 import {
   DEFAULT_AURORA_ACTIVITY,
+  DEFAULT_AURORA_VARIATION,
   auroraAtmosphereOverride,
 } from '../../utils/aurora'
 
@@ -218,6 +219,9 @@ export function Planet({
   )
   const auroraActivity = useSimulationStore((state) =>
     body.id === 'earth' && solo ? state.auroraActivity : DEFAULT_AURORA_ACTIVITY,
+  )
+  const auroraVariation = useSimulationStore((state) =>
+    body.id === 'earth' && solo ? state.auroraVariation : DEFAULT_AURORA_VARIATION,
   )
   const auroraNightHazeScale = useSimulationStore((state) => state.auroraNightHazeScale)
   const auroraAtmosphereScale = useSimulationStore((state) => state.auroraAtmosphereScale)
@@ -757,6 +761,7 @@ export function Planet({
           quality={quality}
           reducedMotion={reducedMotion}
           activity={auroraActivity}
+          variation={auroraVariation}
           spinRef={spinRef}
         />
       ) : null}

@@ -11,6 +11,7 @@ import {
   DEFAULT_AURORA_ACTIVITY,
   DEFAULT_AURORA_ATMOSPHERE_SCALE,
   DEFAULT_AURORA_NIGHT_HAZE_SCALE,
+  DEFAULT_AURORA_VARIATION,
 } from '../utils/aurora'
 import {
   DEFAULT_SPACECRAFT_SIZE,
@@ -147,6 +148,8 @@ export interface AppConfig {
   showAurora: boolean
   /** Aurora activity, 0…1 (store: `auroraActivity`). */
   auroraActivity: number
+  /** Belts' time-varying shape/brightness amplitude, 0…1 (store: `auroraVariation`). */
+  auroraVariation: number
   /**
    * How much of the atmosphere's night-side floor survives while auroras are
    * shown, 0…1 (store: `auroraNightHazeScale`). 1 leaves the original
@@ -191,6 +194,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   showEarthMap: false,
   showAurora: true,
   auroraActivity: DEFAULT_AURORA_ACTIVITY,
+  auroraVariation: DEFAULT_AURORA_VARIATION,
   auroraNightHazeScale: DEFAULT_AURORA_NIGHT_HAZE_SCALE,
   auroraAtmosphereScale: DEFAULT_AURORA_ATMOSPHERE_SCALE,
 }
@@ -221,6 +225,7 @@ const NUMBER_FIELDS: NumberField[] = [
   { key: 'Earth Sky Reflection', min: 0, max: 1, set: (c, v) => { c.earthSkyReflection = v } },
   { key: 'Earth Shallow Depth', min: 0, max: 0.2, set: (c, v) => { c.earthShallowDepth = v } },
   { key: 'Earth Aurora Activity', min: 0, max: 1, set: (c, v) => { c.auroraActivity = v } },
+  { key: 'Earth Aurora Variation', min: 0, max: 1, set: (c, v) => { c.auroraVariation = v } },
   { key: 'Earth Aurora Night Haze', min: 0, max: 1, set: (c, v) => { c.auroraNightHazeScale = v } },
   { key: 'Earth Aurora Atmosphere', min: 0, max: 1, set: (c, v) => { c.auroraAtmosphereScale = v } },
   { key: 'SimulationControls Opacity', min: 0, max: 1, set: (c, v) => { c.leftPanelOpacity = v } },
@@ -459,6 +464,7 @@ export function applyAppConfig(config: AppConfig): void {
     showEarthMap: config.showEarthMap,
     showAurora: config.showAurora,
     auroraActivity: config.auroraActivity,
+    auroraVariation: config.auroraVariation,
     auroraNightHazeScale: config.auroraNightHazeScale,
     auroraAtmosphereScale: config.auroraAtmosphereScale,
   }

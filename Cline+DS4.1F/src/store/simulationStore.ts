@@ -24,6 +24,7 @@ import {
   DEFAULT_AURORA_ACTIVITY,
   DEFAULT_AURORA_ATMOSPHERE_SCALE,
   DEFAULT_AURORA_NIGHT_HAZE_SCALE,
+  DEFAULT_AURORA_VARIATION,
 } from '../utils/aurora'
 import { DEFAULT_CUSTOM_SCALE } from '../utils/scale'
 import { clampSpacecraftSize, DEFAULT_SPACECRAFT_SIZE } from '../utils/spacecraftSize'
@@ -78,6 +79,8 @@ export interface SettingsPatch {
   showAurora?: boolean
   /** Aurora activity, 0…1 (see `auroraActivity`). */
   auroraActivity?: number
+  /** Belt variation (shape/brightness motion along the circumference), 0…1. */
+  auroraVariation?: number
   /** Night-side atmosphere floor multiplier while auroras are on, 0…1. */
   auroraNightHazeScale?: number
   /** Whole-atmosphere multiplier while auroras are on, 0…1. */
@@ -300,6 +303,13 @@ export interface SimulationState {
   /** 0…1 aurora activity: widens the ovals, strengthens the midnight bulge and red tops. */
   auroraActivity: number
   /**
+   * 0…1 belt variation: how strongly animated multi-octave waves displace the
+   * belt path, widen/narrow it and modulate brightness along its circumference
+   * over time. 0 is a calm, nearly steady belt; 1 is the strongest travelling
+   * bends, bright/dark pulses and ragged ray tops.
+   */
+  auroraVariation: number
+  /**
    * How much of the atmosphere's night-side glow survives while auroras are on:
    * 0 clears the night floor, 1 leaves the original atmosphere. Kept separate
    * from `earthAtmosphereOpacity`, which is the viewer's stored haze preference.
@@ -426,6 +436,7 @@ export interface SimulationActions {
   toggleAurora: () => void
   setShowAurora: (visible: boolean) => void
   setAuroraActivity: (value: number) => void
+  setAuroraVariation: (value: number) => void
   /** Flies to the dedicated night-side shot that frames both auroral ovals. */
   focusAurora: () => void
 
@@ -587,6 +598,7 @@ const initialState: SimulationState = {
   // in the full Solar System, so this flag has no effect outside the mode.
   showAurora: true,
   auroraActivity: DEFAULT_AURORA_ACTIVITY,
+  auroraVariation: DEFAULT_AURORA_VARIATION,
   auroraNightHazeScale: DEFAULT_AURORA_NIGHT_HAZE_SCALE,
   auroraAtmosphereScale: DEFAULT_AURORA_ATMOSPHERE_SCALE,
 
@@ -811,6 +823,9 @@ export const useSimulationStore = create<SimulationStore>((set, get) => ({
 
   setAuroraActivity: (value) =>
     set({ auroraActivity: Math.max(0, Math.min(1, value)) }),
+
+  setAuroraVariation: (value) =>
+    set({ auroraVariation: Math.max(0, Math.min(1, value)) }),
 
   focusAurora: () => {
     audio.play('click')
@@ -1056,6 +1071,7 @@ export const useSimulationStore = create<SimulationStore>((set, get) => ({
         : state.earthSeawaterMode,
       showAurora: patch.showAurora ?? state.showAurora,
       auroraActivity: clamp01(patch.auroraActivity, state.auroraActivity),
+      auroraVariation: clamp01(patch.auroraVariation, state.auroraVariation),
       auroraNightHazeScale: clamp01(patch.auroraNightHazeScale, state.auroraNightHazeScale),
       auroraAtmosphereScale: clamp01(patch.auroraAtmosphereScale, state.auroraAtmosphereScale),
       spacecraftSize: clampSpacecraftSize(patch.spacecraftSize ?? state.spacecraftSize),

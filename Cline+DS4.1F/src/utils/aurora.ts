@@ -20,6 +20,16 @@ import { clamp } from './random.ts'
 export const DEFAULT_AURORA_ACTIVITY = 0.68
 
 /**
+ * Default for the belt-variation slider (0…1).
+ *
+ * Activity says how wide and red the belt is; variation says how strongly its
+ * path and brightness evolve along the circumference over time. 0.6 gives
+ * clearly travelling bends and bright/dark pulses while keeping the two ovals
+ * readable as belts, with calm (0) and stormy-looking (1) as real endpoints.
+ */
+export const DEFAULT_AURORA_VARIATION = 0.6
+
+/**
  * How much of the atmosphere's night-side floor survives while auroras are on.
  *
  * `Atmosphere` never drops to zero at night: its light factor bottoms out at
