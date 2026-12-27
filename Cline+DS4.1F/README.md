@@ -60,8 +60,10 @@ unavailable the app automatically switches to a polished 2D orrery with the same
   travelling along each belt bend its path and pulse its width, brightness and ragged curtain
   tops over time (0% is calm, 60% is the default, 100% is the strongest variation); and
   **Fly to the auroras** frames both hemispheres in one balanced night-side view.
-  While auroras are shown, the night-side atmosphere haze is dimmed automatically (configurable
-  in `public/config.jsonc`) so its blue and sunset halo does not wash out the curtains.
+  The aurora volume sits inside the atmosphere's rim and haze shells and is rendered before
+  them, so the air visibly wraps around the curtains; while auroras are shown, the atmosphere
+  opacity and night floor are softened automatically (configurable in `public/config.jsonc`)
+  so the envelope stays visible without washing out the belts.
 - Hover anything for a subtle highlight, a name label and a pointer cursor.
 - Turn on Earth's **World map** — from the Earth panel, the Layers list, or with `G` — to
   overlay real national and regional borders, capitals and major cities. The lines are

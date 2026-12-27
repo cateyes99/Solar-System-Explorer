@@ -48,8 +48,10 @@ import { HIGH_DETAIL_SPHERE } from './geometry'
  * Depth and compositing: the march starts at the outer-shell face and stops at
  * the near intersection with the inner base sphere (just above the cloud deck),
  * so the far side is cut off where the planet hides it while limb curtains
- * remain visible. The opaque globe still writes depth, clouds sit below the
- * base, and the layer draws after the atmosphere veil (`renderOrder` 6).
+ * remain visible. The whole volume sits below the atmosphere's rim and haze
+ * shells and is drawn before them (`renderOrder` 4, atmosphere 5/6), so the
+ * air visibly wraps around and veils the curtains instead of the aurora
+ * floating outside the atmosphere.
  *
  * The output is true additive HDR (custom ONE/ONE blending), so the existing
  * Bloom pass turns the brightest green/red volumes into a soft glow without
@@ -461,7 +463,7 @@ function qualitySettings(quality: QualityLevel): { steps: number; detail: number
  * radii, so the gain is larger than the old surface shader's multiplier. The
  * shader's gentle self-absorption coefficient is the 2.2 in `exp(-wgt * 2.2)`.
  */
-const AURORA_INTENSITY = 30
+const AURORA_INTENSITY = 46
 
 interface AuroraProps {
   radius: number
@@ -505,11 +507,13 @@ export function Aurora({
   const dipoleWorld = useRef(new Vector3())
   const poleLocal = useMemo(() => geomagneticNorthPoleLocal(uvOffsetU), [uvOffsetU])
 
-  // The cloud deck sits at `1.012 + peak`; the base clears it by another
-  // 0.008R. The outer boundary (1.13 + peak) stays inside the outer haze shell
-  // at `1.14 + peak`, and density fades to zero before reaching it.
-  const baseRadius = 1.02 + terrainPeak
-  const topRadius = 1.13 + terrainPeak
+  // The cloud deck sits at `1.012 + peak`; the base clears it by 0.004R. The
+  // outer boundary (1.082 + peak) stays well inside the atmosphere's rim shell
+  // (1.045 + peak) and haze shell (1.14 + peak); density fades to zero before
+  // reaching it. Keeping the volume in this thinner atmospheric band is what
+  // makes the curtains read as a layer of air rather than a ring outside it.
+  const baseRadius = 1.016 + terrainPeak
+  const topRadius = 1.082 + terrainPeak
 
   const material = useMemo(
     () =>
@@ -611,7 +615,7 @@ export function Aurora({
       geometry={HIGH_DETAIL_SPHERE}
       material={material}
       scale={radius}
-      renderOrder={6}
+      renderOrder={4}
       frustumCulled={false}
     />
   )

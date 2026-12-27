@@ -37,20 +37,22 @@
   // belt; 0.6 (the default) gives clearly travelling bends and bright/dark
   // pulses; 1 gives strong bends, widening patches, surges and ragged tops.
   "Earth Aurora Variation": 0.6,
-  // The atmosphere keeps a faint 12% glow even in deep night, which puts a blue
-  // halo around the limb right where the aurora is most visible. While auroras
-  // are shown, this scales that night-side floor only (0 to 1): 0.15 removes
-  // most of the night halo and veil, 0 clears the night atmosphere completely,
-  // and 1 restores the original atmosphere. The daytime limb is unchanged, and
-  // the Earth panel's "Earth Atmosphere Haze" slider is never overwritten.
-  "Earth Aurora Night Haze": 0.15,
+  // The atmosphere keeps a faint 12% glow even in deep night. While auroras are
+  // shown, this scales that night-side floor only (0 to 1). The aurora volume
+  // is drawn inside the atmosphere's outer haze shell, so a visible night
+  // atmosphere is what surrounds it: 0.30 keeps that night air present while
+  // softening its blue floor, 0 clears the night atmosphere completely, and 1
+  // restores the original night glow. The daytime limb is unchanged, and the
+  // Earth panel's "Earth Atmosphere Haze" slider is never overwritten.
+  "Earth Aurora Night Haze": 0.30,
   // A multiplier on Earth's whole atmosphere (day and night, halo and veil)
-  // while auroras are shown, 0 to 1. In Solo Earth's equinox view the whole limb
-  // is near the terminator, so the atmospheric halo is at its sunset colour and
-  // strength; 0.18 leaves a clean, dark frame around the curtains, 1 keeps the
-  // full atmosphere, and 0 hides Earth's atmosphere completely in aurora mode.
-  // The stored haze slider is untouched either way.
-  "Earth Aurora Atmosphere": 0.18,
+  // while auroras are shown, 0 to 1. The curtains are rendered below the rim
+  // and haze shells and before them in the transparent pass, so the default
+  // 0.34 leaves a clearly visible atmosphere wrapping around both belts while
+  // keeping the limb halo softer than the aurora itself. 1 keeps the full
+  // atmosphere; 0 hides Earth's atmosphere completely in aurora mode (the
+  // bare-globe fallback). The stored haze slider is untouched either way.
+  "Earth Aurora Atmosphere": 0.34,
 
   // --- Earth's clouds ------------------------------------------------------
   // How much of the sky the clouds fill: 0 = a few scattered wisps,

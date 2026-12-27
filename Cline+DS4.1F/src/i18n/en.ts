@@ -169,7 +169,7 @@ export const en = {
   'planet.atmosphereHazeHint':
     'How heavily the blue air hides the surface. Slide to 0% to study the bare continents and oceans, or up to 100% for the full glowing limb.',
   'planet.atmosphereAuroraHint':
-    'While auroras are shown in Solo Earth mode, the night-side haze is automatically dimmed so its blue halo does not wash out the curtains. Your slider value is kept for the day side, and 0% still removes all haze.',
+    'In Solo Earth mode the aurora volume sits inside the atmosphere, with the rim and haze drawn over it. While auroras are on, the atmosphere is automatically softened into a visible envelope around the curtains instead of a glare; your slider value is kept for normal viewing, and 0% still removes all haze.',
   'planet.earthClouds': 'Earth’s clouds',
   'planet.cloudsHint': '0% = clear skies',
   'planet.cloudCoverage': 'Cloud coverage',

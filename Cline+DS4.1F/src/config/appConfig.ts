@@ -153,14 +153,15 @@ export interface AppConfig {
   /**
    * How much of the atmosphere's night-side floor survives while auroras are
    * shown, 0…1 (store: `auroraNightHazeScale`). 1 leaves the original
-   * atmosphere; 0.15 (the default) removes most of the night halo and keeps the
-   * day-side limb.
+   * atmosphere; 0.30 (the default) keeps visible night air around the aurora
+   * volume while softening the blue floor.
    */
   auroraNightHazeScale: number
   /**
    * Whole-atmosphere opacity multiplier while auroras are shown, 0…1 (store:
-   * `auroraAtmosphereScale`). 1 keeps the full atmosphere; 0 removes Earth's
-   * haze completely in aurora mode — the bare-globe fallback.
+   * `auroraAtmosphereScale`). 0.34 (the default) keeps a visible atmospheric
+   * envelope around the aurora volume; 1 keeps the full atmosphere; 0 removes
+   * Earth's haze completely in aurora mode — the bare-globe fallback.
    */
   auroraAtmosphereScale: number
 }

@@ -21,13 +21,14 @@ const ATMOSPHERE_SPHERE = SPHERE_LODS[4]
  * disc, thickest where the ray grazes the limb, and fades softly to nothing at
  * the shell's edge. It costs no marching: the chord is closed-form.
  *
- * Crucially the shells are drawn **before the opaque surface** (`renderOrder`
- * below the planet's, in the opaque pass, without writing depth). The planet —
- * including its displaced terrain — is then painted straight over them. So the
- * ground itself is what cuts the haze: a mountain standing past the mean
- * silhouette stays fully opaque, and the glow hugs the *real* horizon with no
- * mask to align, no rotation lag and no parallax. Nothing floats above the
- * ground, so nothing can be misaligned with it.
+ * Crucially the shells are transparent and write no depth, and they render
+ * after the opaque planet: the ground is already in the depth buffer, so
+ * back-face halo fragments are culled exactly where the terrain or sea is in
+ * front of them. The ground itself cuts the haze — a mountain standing past the
+ * mean silhouette stays fully opaque — so the glow hugs the *real* horizon with
+ * no mask to align, no rotation lag and no parallax. In Solo Earth the same
+ * shells render after the aurora volume (`renderOrder` 5/6 versus 4), so the
+ * air wraps around and veils the curtains rather than sitting behind them.
  *
  * The colour is Rayleigh + Mie, each with its own scattering phase: the air
  * keeps its own hue in daylight, warms toward `sunsetColor` where the sunlight
@@ -235,14 +236,14 @@ const DEFAULT_SUNSET_STRENGTH = 0.3
 const DEFAULT_AERIAL_STRENGTH = 1
 
 /**
- * After the planet's own order, so its depth is in the buffer: the back-face
- * halo is then culled exactly where the ground is, and the front-face veil lies
- * over it. See the module comment.
+ * After the planet's own order and after the aurora volume (renderOrder 4), so
+ * the back-face halo is culled exactly where the ground is and the front-face
+ * veil visibly wraps around the auroral curtains. See the module comment.
  */
-const ATMOSPHERE_RENDER_ORDER = 4
+const ATMOSPHERE_RENDER_ORDER = 5
 
-/** After the halo, so the veil lies over both the ground and the ring. */
-const DISC_RENDER_ORDER = 5
+/** After the halo, so the veil lies over the ground, ring and aurora. */
+const DISC_RENDER_ORDER = 6
 
 export function Atmosphere({
   radius,

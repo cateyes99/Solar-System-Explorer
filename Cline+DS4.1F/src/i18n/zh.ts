@@ -168,7 +168,7 @@ export const zh: Record<TranslationKey, string> = {
   'planet.atmosphereHazeHint':
     '蓝色的空气把地表遮住了多少。滑到 0% 可以看清光秃秃的大陆和海洋，滑到 100% 则能看到整圈明亮的大气边缘。',
   'planet.atmosphereAuroraHint':
-    '在地球独显模式中显示极光时，夜侧的大气雾霭会自动减弱，避免蓝色光晕冲淡极光帘幕。你设置的大气数值会被保留用于日侧，滑到 0% 仍会移除全部雾霭。',
+    '在地球独显模式中，极光体积位于大气之内，大气边缘与雾霭会绘制在极光之上。开启极光时，大气会自动柔化为环绕帘幕的可见包层，而不是刺目的光晕；你设置的大气数值会在普通观看时保留，滑到 0% 仍会移除全部雾霭。',
   'planet.earthClouds': '地球的云',
   'planet.cloudsHint': '0% = 晴朗天空',
   'planet.cloudCoverage': '云量',

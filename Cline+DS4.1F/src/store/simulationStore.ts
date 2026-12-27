@@ -311,15 +311,18 @@ export interface SimulationState {
   auroraVariation: number
   /**
    * How much of the atmosphere's night-side glow survives while auroras are on:
-   * 0 clears the night floor, 1 leaves the original atmosphere. Kept separate
-   * from `earthAtmosphereOpacity`, which is the viewer's stored haze preference.
+   * 0 clears the night floor, 1 leaves the original atmosphere. The default
+   * 0.30 keeps visible night air wrapping around the aurora volume while still
+   * softening its blue floor. Kept separate from `earthAtmosphereOpacity`,
+   * which is the viewer's stored haze preference.
    */
   auroraNightHazeScale: number
   /**
-   * Whole-atmosphere opacity multiplier while auroras are on. The default 0.18
-   * keeps a clean dark frame in Solo Earth's equinox view, where the whole limb
-   * sits in the atmosphere's strong sunset band. 1 restores the full atmosphere
-   * over the aurora; 0 hides Earth's atmosphere completely in aurora mode.
+   * Whole-atmosphere opacity multiplier while auroras are on. The default 0.34
+   * leaves a visible atmosphere rim/haze around the curtains, which are rendered
+   * below the atmosphere shells and before them in the transparent pass. 1
+   * restores the full atmosphere; 0 hides Earth's atmosphere completely in
+   * aurora mode.
    */
   auroraAtmosphereScale: number
 

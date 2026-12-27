@@ -33,25 +33,25 @@ export const DEFAULT_AURORA_VARIATION = 0.6
  * How much of the atmosphere's night-side floor survives while auroras are on.
  *
  * `Atmosphere` never drops to zero at night: its light factor bottoms out at
- * 12% of full daylight strength. With the default haze slider that floor is
- * still a noticeable blue halo around the limb — exactly where an auroral
- * curtain is most visible. The default here removes 85% of that night floor
- * while leaving the day-side atmosphere untouched. 0 clears the night floor
- * completely; 1 restores the original atmosphere.
+ * 12% of full daylight strength. The aurora volume now lives entirely inside
+ * the outer haze shell, so the night atmosphere is kept present as the glowing
+ * medium that surrounds it rather than being cleared away. 0.30 keeps that
+ * night air visible while still taking the edge off the blue floor; 0 clears
+ * the night floor completely; 1 restores the original atmosphere.
  */
-export const DEFAULT_AURORA_NIGHT_HAZE_SCALE = 0.15
+export const DEFAULT_AURORA_NIGHT_HAZE_SCALE = 0.30
 
 /**
  * A second, whole-atmosphere multiplier applied only while auroras are active.
  *
- * In Solo Earth's equinox presentation the whole limb sits in the atmosphere's
- * sunset band (`day` is never near zero there), so reducing only the 12% night
- * floor is not enough: the warm limb halo would still compete with the
- * curtains. 0.18 leaves a clean dark frame around the aurora while preserving a
- * trace of air; 1 leaves the atmosphere exactly as the night scale sets it; 0
- * hides Earth's atmosphere completely in aurora mode (the approved fallback).
+ * The auroral curtains are rendered below the atmosphere's rim and haze shells
+ * (and before them in the transparent pass), so the air visibly wraps around
+ * them. The default keeps a clear blue/sunset envelope around both belts
+ * without turning the limb into a bright ring that competes with the curtains;
+ * 1 leaves the full atmosphere, and 0 hides Earth's atmosphere completely in
+ * aurora mode (the bare-globe fallback).
  */
-export const DEFAULT_AURORA_ATMOSPHERE_SCALE = 0.18
+export const DEFAULT_AURORA_ATMOSPHERE_SCALE = 0.34
 
 /**
  * The dedicated "Fly to the auroras" camera shot, in Earth radii. Far enough

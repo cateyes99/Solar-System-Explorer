@@ -23,10 +23,11 @@ import {
 test('aurora defaults keep the intended atmosphere policy', () => {
   assert.equal(DEFAULT_AURORA_ACTIVITY, 0.68)
   assert.equal(DEFAULT_AURORA_VARIATION, 0.6)
-  assert.equal(DEFAULT_AURORA_NIGHT_HAZE_SCALE, 0.15)
-  // The equinox aurora view lowers the whole atmosphere so the limb's sunset
-  // halo does not compete with the curtains (0 = fully hidden fallback).
-  assert.equal(DEFAULT_AURORA_ATMOSPHERE_SCALE, 0.18)
+  // The aurora volume sits inside the atmosphere's haze shell, so the night
+  // atmosphere is kept visible around it rather than cleared away.
+  assert.equal(DEFAULT_AURORA_NIGHT_HAZE_SCALE, 0.30)
+  // 0 remains the fully hidden bare-globe fallback.
+  assert.equal(DEFAULT_AURORA_ATMOSPHERE_SCALE, 0.34)
 })
 
 test('the aurora camera shot stays clear of the volume and looks at the night side', () => {
