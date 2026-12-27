@@ -168,6 +168,8 @@ export const en = {
   'planet.atmosphereHaze': 'Atmosphere haze',
   'planet.atmosphereHazeHint':
     'How heavily the blue air hides the surface. Slide to 0% to study the bare continents and oceans, or up to 100% for the full glowing limb.',
+  'planet.atmosphereAuroraHint':
+    'While auroras are shown in Solo Earth mode, the night-side haze is automatically dimmed so its blue halo does not wash out the curtains. Your slider value is kept for the day side, and 0% still removes all haze.',
   'planet.earthClouds': 'Earth’s clouds',
   'planet.cloudsHint': '0% = clear skies',
   'planet.cloudCoverage': 'Cloud coverage',
@@ -311,6 +313,14 @@ export const en = {
   'settings.soloEarth': 'Solo Earth mode',
   'settings.soloEarthDesc':
     'Show Earth alone — the Sun, Moon and planets are unloaded — with a camera that zooms to the surface but never inside it',
+  'settings.aurora': 'Aurora Borealis & Australis',
+  'settings.auroraDesc':
+    'Shimmering green and crimson curtains over the north and south geomagnetic ovals, visible on the night side of Solo Earth',
+  'settings.auroraActivity': 'Aurora activity',
+  'settings.auroraActivityHint':
+    'How far the ovals reach toward the equator. Quiet keeps them narrow and mostly green; active widens them and strengthens the crimson tops.',
+  'settings.auroraView': 'Fly to the auroras',
+  'settings.auroraSoloOnly': 'Turn on Solo Earth mode to see the auroras.',
   'settings.scaleSection': 'Scale, layers and camera',
   'settings.scaleSectionHint': 'also on the left on bigger screens',
   'settings.explore': 'Explore',

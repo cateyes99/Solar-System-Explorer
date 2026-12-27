@@ -23,6 +23,30 @@
   // 1 = the full glowing limb.
   "Earth Atmosphere Haze": 0.45,
 
+  // --- Earth's auroras (Solo Earth mode) -----------------------------------
+  // Whether Solo Earth draws the Aurora Borealis and Aurora Australis as
+  // night-side curtains over the two geomagnetic ovals. The full Solar System
+  // never shows them, so this has no effect outside Solo Earth mode.
+  "Earth Aurora": true,
+  // How active the aurora is, 0 to 1. 0 keeps quiet, narrow ovals with little
+  // red; 1 expands them toward the equator and strengthens the midnight bulge
+  // and crimson upper curtains. 0.68 is the default.
+  "Earth Aurora Activity": 0.68,
+  // The atmosphere keeps a faint 12% glow even in deep night, which puts a blue
+  // halo around the limb right where the aurora is most visible. While auroras
+  // are shown, this scales that night-side floor only (0 to 1): 0.15 removes
+  // most of the night halo and veil, 0 clears the night atmosphere completely,
+  // and 1 restores the original atmosphere. The daytime limb is unchanged, and
+  // the Earth panel's "Earth Atmosphere Haze" slider is never overwritten.
+  "Earth Aurora Night Haze": 0.15,
+  // A multiplier on Earth's whole atmosphere (day and night, halo and veil)
+  // while auroras are shown, 0 to 1. In Solo Earth's equinox view the whole limb
+  // is near the terminator, so the atmospheric halo is at its sunset colour and
+  // strength; 0.18 leaves a clean, dark frame around the curtains, 1 keeps the
+  // full atmosphere, and 0 hides Earth's atmosphere completely in aurora mode.
+  // The stored haze slider is untouched either way.
+  "Earth Aurora Atmosphere": 0.18,
+
   // --- Earth's clouds ------------------------------------------------------
   // How much of the sky the clouds fill: 0 = a few scattered wisps,
   // 1 = a near-continuous sheet.

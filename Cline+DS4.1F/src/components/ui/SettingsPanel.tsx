@@ -32,6 +32,11 @@ export function SettingsPanel() {
   const setFreeTumble = useSimulationStore((state) => state.setFreeTumble)
   const soloEarth = useSimulationStore((state) => state.soloEarth)
   const setSoloEarth = useSimulationStore((state) => state.setSoloEarth)
+  const showAurora = useSimulationStore((state) => state.showAurora)
+  const toggleAurora = useSimulationStore((state) => state.toggleAurora)
+  const auroraActivity = useSimulationStore((state) => state.auroraActivity)
+  const setAuroraActivity = useSimulationStore((state) => state.setAuroraActivity)
+  const focusAurora = useSimulationStore((state) => state.focusAurora)
   const quality = useSimulationStore((state) => state.quality)
   const setQuality = useSimulationStore((state) => state.setQuality)
   const resetView = useSimulationStore((state) => state.resetView)
@@ -141,6 +146,44 @@ export function SettingsPanel() {
               checked={soloEarth}
               onChange={() => setSoloEarth(!soloEarth)}
             />
+            <ToggleRow
+              label={t('settings.aurora')}
+              description={t('settings.auroraDesc')}
+              checked={soloEarth && showAurora}
+              disabled={!soloEarth}
+              onChange={toggleAurora}
+            />
+            {soloEarth ? null : (
+              <p className="px-2 pb-1 text-[0.68rem] leading-relaxed text-mist/80">
+                {t('settings.auroraSoloOnly')}
+              </p>
+            )}
+            {soloEarth && showAurora ? (
+              <>
+                <SliderRow
+                  label={t('settings.auroraActivity')}
+                  value={auroraActivity}
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  onChange={setAuroraActivity}
+                  format={(value) => `${Math.round(value * 100)}%`}
+                  hint={t('settings.auroraActivityHint')}
+                />
+                <div className="px-2 pb-1 pt-1">
+                  <ToolbarButton
+                    compact
+                    onClick={() => {
+                      // Close the sheet first so the flight is not hidden behind it.
+                      openSettings(false)
+                      focusAurora()
+                    }}
+                  >
+                    {t('settings.auroraView')}
+                  </ToolbarButton>
+                </div>
+              </>
+            ) : null}
           </section>
 
           <section className="mt-4">
