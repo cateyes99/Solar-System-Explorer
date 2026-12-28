@@ -52,7 +52,8 @@ unavailable the app automatically switches to a polished 2D orrery with the same
   the Moon and every other world are unmounted and their textures released, so nothing else
   costs anything while you study Earth. The camera orbits the globe and zooms down to its
   surface — mountains included — but can never pass inside it.
-- In Solo Earth mode, **Aurora Borealis and Aurora Australis** shimmer over the north and south
+- In Solo Earth mode, switch on **Aurora Borealis & Australis** in Settings → Earth focus
+  (off by default) and the northern and southern auroras shimmer over the north and south
   geomagnetic ovals as a soft, volumetric aurora — a ray-marched density medium with irregular
   folded green curtains, crimson ray tops, drifting ray bundles, breaking strands and seeded
   substorm surges, visible only on the night side. **Aurora activity** widens the ovals and

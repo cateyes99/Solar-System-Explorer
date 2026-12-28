@@ -144,7 +144,7 @@ export interface AppConfig {
    * default. The same switch is live in the Earth panel.
    */
   showEarthMap: boolean
-  /** Whether Solo Earth shows the auroral ovals (store: `showAurora`). */
+  /** Whether Solo Earth starts with the auroral ovals switched on (off by default). */
   showAurora: boolean
   /** Aurora activity, 0…1 (store: `auroraActivity`). */
   auroraActivity: number
@@ -193,7 +193,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   rightPanelOpacity: 1,
   spacecraftSize: DEFAULT_SPACECRAFT_SIZE,
   showEarthMap: false,
-  showAurora: true,
+  showAurora: false,
   auroraActivity: DEFAULT_AURORA_ACTIVITY,
   auroraVariation: DEFAULT_AURORA_VARIATION,
   auroraNightHazeScale: DEFAULT_AURORA_NIGHT_HAZE_SCALE,

@@ -24,10 +24,11 @@
   "Earth Atmosphere Haze": 0.45,
 
   // --- Earth's auroras (Solo Earth mode) -----------------------------------
-  // Whether Solo Earth draws the Aurora Borealis and Aurora Australis as
-  // night-side curtains over the two geomagnetic ovals. The full Solar System
-  // never shows them, so this has no effect outside Solo Earth mode.
-  "Earth Aurora": true,
+  // Whether Solo Earth starts with the Aurora Borealis and Aurora Australis
+  // switched on. Off by default: the viewer opts in from Settings → Earth
+  // focus. The full Solar System never shows them, so this has no effect
+  // outside Solo Earth mode.
+  "Earth Aurora": false,
   // How active the aurora is, 0 to 1. 0 keeps quiet, narrow ovals with little
   // red; 1 expands them toward the equator and strengthens the midnight bulge
   // and crimson upper curtains. 0.68 is the default.

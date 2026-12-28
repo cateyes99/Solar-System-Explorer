@@ -297,7 +297,8 @@ export interface SimulationState {
   earthSeawaterMode: SeawaterModeId
   /**
    * Solo Earth's Aurora Borealis and Aurora Australis. Only Earth in Solo Earth
-   * mode reads these; the full Solar System never mounts the layer. Default on.
+   * mode reads these; the full Solar System never mounts the layer. Off by
+   * default — the viewer opts in from Settings → Earth focus.
    */
   showAurora: boolean
   /** 0…1 aurora activity: widens the ovals, strengthens the midnight bulge and red tops. */
@@ -597,9 +598,9 @@ const initialState: SimulationState = {
   // The single-mesh "surface" fade is the default: it is the cheaper of the two
   // implementations and keeps the photographic ocean at full opacity.
   earthSeawaterMode: DEFAULT_SEAWATER_MODE,
-  // Auroras belong to Solo Earth and start on there; the layer is never mounted
-  // in the full Solar System, so this flag has no effect outside the mode.
-  showAurora: true,
+  // Auroras are an opt-in Solo Earth layer and start off; the layer is never
+  // mounted in the full Solar System, so this flag has no effect outside the mode.
+  showAurora: false,
   auroraActivity: DEFAULT_AURORA_ACTIVITY,
   auroraVariation: DEFAULT_AURORA_VARIATION,
   auroraNightHazeScale: DEFAULT_AURORA_NIGHT_HAZE_SCALE,
