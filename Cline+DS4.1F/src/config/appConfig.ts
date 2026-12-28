@@ -8,6 +8,12 @@ import { WAVE_INTENSITY_DEFAULT } from '../utils/waves'
 import { useSimulationStore } from '../store/simulationStore'
 import type { SettingsPatch } from '../store/simulationStore'
 import {
+  DEFAULT_AURORA_ACTIVITY,
+  DEFAULT_AURORA_ATMOSPHERE_SCALE,
+  DEFAULT_AURORA_NIGHT_HAZE_SCALE,
+  DEFAULT_AURORA_VARIATION,
+} from '../utils/aurora'
+import {
   DEFAULT_SPACECRAFT_SIZE,
   SPACECRAFT_SIZE_MAX,
   SPACECRAFT_SIZE_MIN,
@@ -138,6 +144,26 @@ export interface AppConfig {
    * default. The same switch is live in the Earth panel.
    */
   showEarthMap: boolean
+  /** Whether Solo Earth starts with the auroral ovals switched on (off by default). */
+  showAurora: boolean
+  /** Aurora activity, 0…1 (store: `auroraActivity`). */
+  auroraActivity: number
+  /** Belts' time-varying shape/brightness amplitude, 0…1 (store: `auroraVariation`). */
+  auroraVariation: number
+  /**
+   * How much of the atmosphere's night-side floor survives while auroras are
+   * shown, 0…1 (store: `auroraNightHazeScale`). 1 leaves the original
+   * atmosphere; 0.30 (the default) keeps visible night air around the aurora
+   * volume while softening the blue floor.
+   */
+  auroraNightHazeScale: number
+  /**
+   * Whole-atmosphere opacity multiplier while auroras are shown, 0…1 (store:
+   * `auroraAtmosphereScale`). 0.34 (the default) keeps a visible atmospheric
+   * envelope around the aurora volume; 1 keeps the full atmosphere; 0 removes
+   * Earth's haze completely in aurora mode — the bare-globe fallback.
+   */
+  auroraAtmosphereScale: number
 }
 
 /**
@@ -167,6 +193,11 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   rightPanelOpacity: 1,
   spacecraftSize: DEFAULT_SPACECRAFT_SIZE,
   showEarthMap: false,
+  showAurora: false,
+  auroraActivity: DEFAULT_AURORA_ACTIVITY,
+  auroraVariation: DEFAULT_AURORA_VARIATION,
+  auroraNightHazeScale: DEFAULT_AURORA_NIGHT_HAZE_SCALE,
+  auroraAtmosphereScale: DEFAULT_AURORA_ATMOSPHERE_SCALE,
 }
 
 interface NumberField {
@@ -194,6 +225,10 @@ const NUMBER_FIELDS: NumberField[] = [
   { key: 'Earth Swell Detail', min: 0, max: 1, set: (c, v) => { c.earthSwellDetail = v } },
   { key: 'Earth Sky Reflection', min: 0, max: 1, set: (c, v) => { c.earthSkyReflection = v } },
   { key: 'Earth Shallow Depth', min: 0, max: 0.2, set: (c, v) => { c.earthShallowDepth = v } },
+  { key: 'Earth Aurora Activity', min: 0, max: 1, set: (c, v) => { c.auroraActivity = v } },
+  { key: 'Earth Aurora Variation', min: 0, max: 1, set: (c, v) => { c.auroraVariation = v } },
+  { key: 'Earth Aurora Night Haze', min: 0, max: 1, set: (c, v) => { c.auroraNightHazeScale = v } },
+  { key: 'Earth Aurora Atmosphere', min: 0, max: 1, set: (c, v) => { c.auroraAtmosphereScale = v } },
   { key: 'SimulationControls Opacity', min: 0, max: 1, set: (c, v) => { c.leftPanelOpacity = v } },
   { key: 'PlanetPanel Opacity', min: 0, max: 1, set: (c, v) => { c.rightPanelOpacity = v } },
   {
@@ -355,6 +390,15 @@ export function validateAppConfig(raw: unknown): { config: AppConfig; issues: st
     }
   }
 
+  const aurora = record['Earth Aurora']
+  if (aurora !== undefined) {
+    if (typeof aurora === 'boolean') {
+      config.showAurora = aurora
+    } else {
+      issues.push(`Earth Aurora: expected true or false, got ${JSON.stringify(aurora)}`)
+    }
+  }
+
   return { config, issues }
 }
 
@@ -419,6 +463,11 @@ export function applyAppConfig(config: AppConfig): void {
     rightPanelOpacity: config.rightPanelOpacity,
     spacecraftSize: config.spacecraftSize,
     showEarthMap: config.showEarthMap,
+    showAurora: config.showAurora,
+    auroraActivity: config.auroraActivity,
+    auroraVariation: config.auroraVariation,
+    auroraNightHazeScale: config.auroraNightHazeScale,
+    auroraAtmosphereScale: config.auroraAtmosphereScale,
   }
   useSimulationStore.getState().applySettings(patch)
 }

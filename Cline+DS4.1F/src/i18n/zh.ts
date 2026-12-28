@@ -167,6 +167,8 @@ export const zh: Record<TranslationKey, string> = {
   'planet.atmosphereHaze': '大气雾霭',
   'planet.atmosphereHazeHint':
     '蓝色的空气把地表遮住了多少。滑到 0% 可以看清光秃秃的大陆和海洋，滑到 100% 则能看到整圈明亮的大气边缘。',
+  'planet.atmosphereAuroraHint':
+    '在地球独显模式中，极光体积位于大气之内，大气边缘与雾霭会绘制在极光之上。开启极光时，大气会自动柔化为环绕帘幕的可见包层，而不是刺目的光晕；你设置的大气数值会在普通观看时保留，滑到 0% 仍会移除全部雾霭。',
   'planet.earthClouds': '地球的云',
   'planet.cloudsHint': '0% = 晴朗天空',
   'planet.cloudCoverage': '云量',
@@ -309,6 +311,17 @@ export const zh: Record<TranslationKey, string> = {
   'settings.soloEarth': '地球独显模式',
   'settings.soloEarthDesc':
     '只显示地球 —— 太阳、月球和行星都会被卸载 —— 镜头可拉近至地表，但不会进入地球内部',
+  'settings.aurora': '北极光与南极光',
+  'settings.auroraDesc':
+    '在南、北地磁极的极光卵上舞动的绿色与深红色帘幕，只在地球独显模式的夜侧可见',
+  'settings.auroraActivity': '极光活动强度',
+  'settings.auroraActivityHint':
+    '极光卵向赤道扩展的程度。平静时它们较窄且以绿色为主；活跃时会变宽，并增强顶部的深红色。',
+  'settings.auroraVariation': '极光带变化',
+  'settings.auroraVariationHint':
+    '沿极光带传播的多倍频波使其路径弯曲、亮度随时间脉动的强度。0% 是平稳平静的光带；100% 会出现强烈的弯折、局部展宽、明暗涌动和参差不齐的帘幕顶部。',
+  'settings.auroraView': '飞往极光视角',
+  'settings.auroraSoloOnly': '开启地球独显模式后即可看到极光。',
   'settings.scaleSection': '比例、图层和镜头',
   'settings.scaleSectionHint': '在更大的屏幕上也会出现在左侧',
   'settings.explore': '探索',

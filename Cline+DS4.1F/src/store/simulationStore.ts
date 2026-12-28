@@ -18,6 +18,14 @@ import { DEFAULT_SEAWATER_MODE, isSeawaterModeId } from '../data/seawaterModes'
 import { DEFAULT_WAVE_STYLE, isWaveStyleId } from '../data/waveStyles'
 import { DEFAULT_OCEAN_COLOUR, isOceanColourId } from '../data/oceanColours'
 import { WAVE_INTENSITY_DEFAULT } from '../utils/waves'
+import {
+  AURORA_VIEW_DIRECTION,
+  AURORA_VIEW_RADII,
+  DEFAULT_AURORA_ACTIVITY,
+  DEFAULT_AURORA_ATMOSPHERE_SCALE,
+  DEFAULT_AURORA_NIGHT_HAZE_SCALE,
+  DEFAULT_AURORA_VARIATION,
+} from '../utils/aurora'
 import { DEFAULT_CUSTOM_SCALE } from '../utils/scale'
 import { clampSpacecraftSize, DEFAULT_SPACECRAFT_SIZE } from '../utils/spacecraftSize'
 import { pickFact } from '../data/facts'
@@ -67,6 +75,16 @@ export interface SettingsPatch {
   spacecraftSize?: number
   /** Whether Earth's optional "World map" overlay starts switched on. */
   showEarthMap?: boolean
+  /** Whether Solo Earth's auroral ovals start switched on. */
+  showAurora?: boolean
+  /** Aurora activity, 0…1 (see `auroraActivity`). */
+  auroraActivity?: number
+  /** Belt variation (shape/brightness motion along the circumference), 0…1. */
+  auroraVariation?: number
+  /** Night-side atmosphere floor multiplier while auroras are on, 0…1. */
+  auroraNightHazeScale?: number
+  /** Whole-atmosphere multiplier while auroras are on, 0…1. */
+  auroraAtmosphereScale?: number
 }
 
 export interface Toast {
@@ -277,6 +295,37 @@ export interface SimulationState {
    * Only Earth reads it. See `data/seawaterModes.ts`.
    */
   earthSeawaterMode: SeawaterModeId
+  /**
+   * Solo Earth's Aurora Borealis and Aurora Australis. Only Earth in Solo Earth
+   * mode reads these; the full Solar System never mounts the layer. Off by
+   * default — the viewer opts in from Settings → Earth focus.
+   */
+  showAurora: boolean
+  /** 0…1 aurora activity: widens the ovals, strengthens the midnight bulge and red tops. */
+  auroraActivity: number
+  /**
+   * 0…1 belt variation: how strongly animated multi-octave waves displace the
+   * belt path, widen/narrow it and modulate brightness along its circumference
+   * over time. 0 is a calm, nearly steady belt; 1 is the strongest travelling
+   * bends, bright/dark pulses and ragged ray tops.
+   */
+  auroraVariation: number
+  /**
+   * How much of the atmosphere's night-side glow survives while auroras are on:
+   * 0 clears the night floor, 1 leaves the original atmosphere. The default
+   * 0.30 keeps visible night air wrapping around the aurora volume while still
+   * softening its blue floor. Kept separate from `earthAtmosphereOpacity`,
+   * which is the viewer's stored haze preference.
+   */
+  auroraNightHazeScale: number
+  /**
+   * Whole-atmosphere opacity multiplier while auroras are on. The default 0.34
+   * leaves a visible atmosphere rim/haze around the curtains, which are rendered
+   * below the atmosphere shells and before them in the transparent pass. 1
+   * restores the full atmosphere; 0 hides Earth's atmosphere completely in
+   * aurora mode.
+   */
+  auroraAtmosphereScale: number
 
   /* Scale */
   scaleMode: ScaleMode
@@ -388,6 +437,12 @@ export interface SimulationActions {
   setEarthShallowDepth: (value: number) => void
   setEarthWaveStyle: (style: WaveStyleId) => void
   setEarthSeawaterMode: (mode: SeawaterModeId) => void
+  toggleAurora: () => void
+  setShowAurora: (visible: boolean) => void
+  setAuroraActivity: (value: number) => void
+  setAuroraVariation: (value: number) => void
+  /** Flies to the dedicated night-side shot that frames both auroral ovals. */
+  focusAurora: () => void
 
   setScaleMode: (mode: ScaleMode) => void
   setCustomScale: (patch: Partial<CustomScale>) => void
@@ -543,6 +598,13 @@ const initialState: SimulationState = {
   // The single-mesh "surface" fade is the default: it is the cheaper of the two
   // implementations and keeps the photographic ocean at full opacity.
   earthSeawaterMode: DEFAULT_SEAWATER_MODE,
+  // Auroras are an opt-in Solo Earth layer and start off; the layer is never
+  // mounted in the full Solar System, so this flag has no effect outside the mode.
+  showAurora: false,
+  auroraActivity: DEFAULT_AURORA_ACTIVITY,
+  auroraVariation: DEFAULT_AURORA_VARIATION,
+  auroraNightHazeScale: DEFAULT_AURORA_NIGHT_HAZE_SCALE,
+  auroraAtmosphereScale: DEFAULT_AURORA_ATMOSPHERE_SCALE,
 
   scaleMode: 'distances',
   customScale: DEFAULT_CUSTOM_SCALE,
@@ -757,6 +819,33 @@ export const useSimulationStore = create<SimulationStore>((set, get) => ({
   setEarthSeawaterMode: (mode) => {
     if (!isSeawaterModeId(mode)) return
     set({ earthSeawaterMode: mode })
+  },
+
+  toggleAurora: () => set((state) => ({ showAurora: !state.showAurora })),
+
+  setShowAurora: (visible) => set({ showAurora: visible }),
+
+  setAuroraActivity: (value) =>
+    set({ auroraActivity: Math.max(0, Math.min(1, value)) }),
+
+  setAuroraVariation: (value) =>
+    set({ auroraVariation: Math.max(0, Math.min(1, value)) }),
+
+  focusAurora: () => {
+    audio.play('click')
+    set({
+      cameraMode: 'follow',
+      followTargetId: 'earth',
+      selectedId: 'earth',
+      cameraRequest: {
+        id: (requestCounter += 1),
+        targetId: 'earth',
+        mode: 'follow',
+        distanceScale: 0,
+        distanceRadii: AURORA_VIEW_RADII,
+        direction: [...AURORA_VIEW_DIRECTION],
+      },
+    })
   },
 
   setScaleMode: (mode) => {
@@ -984,6 +1073,11 @@ export const useSimulationStore = create<SimulationStore>((set, get) => ({
       earthSeawaterMode: isSeawaterModeId(patch.earthSeawaterMode)
         ? patch.earthSeawaterMode
         : state.earthSeawaterMode,
+      showAurora: patch.showAurora ?? state.showAurora,
+      auroraActivity: clamp01(patch.auroraActivity, state.auroraActivity),
+      auroraVariation: clamp01(patch.auroraVariation, state.auroraVariation),
+      auroraNightHazeScale: clamp01(patch.auroraNightHazeScale, state.auroraNightHazeScale),
+      auroraAtmosphereScale: clamp01(patch.auroraAtmosphereScale, state.auroraAtmosphereScale),
       spacecraftSize: clampSpacecraftSize(patch.spacecraftSize ?? state.spacecraftSize),
       showEarthMap: patch.showEarthMap ?? state.showEarthMap,
       ui: {

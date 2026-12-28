@@ -168,6 +168,8 @@ export const en = {
   'planet.atmosphereHaze': 'Atmosphere haze',
   'planet.atmosphereHazeHint':
     'How heavily the blue air hides the surface. Slide to 0% to study the bare continents and oceans, or up to 100% for the full glowing limb.',
+  'planet.atmosphereAuroraHint':
+    'In Solo Earth mode the aurora volume sits inside the atmosphere, with the rim and haze drawn over it. While auroras are on, the atmosphere is automatically softened into a visible envelope around the curtains instead of a glare; your slider value is kept for normal viewing, and 0% still removes all haze.',
   'planet.earthClouds': 'Earth’s clouds',
   'planet.cloudsHint': '0% = clear skies',
   'planet.cloudCoverage': 'Cloud coverage',
@@ -311,6 +313,17 @@ export const en = {
   'settings.soloEarth': 'Solo Earth mode',
   'settings.soloEarthDesc':
     'Show Earth alone — the Sun, Moon and planets are unloaded — with a camera that zooms to the surface but never inside it',
+  'settings.aurora': 'Aurora Borealis & Australis',
+  'settings.auroraDesc':
+    'Shimmering green and crimson curtains over the north and south geomagnetic ovals, visible on the night side of Solo Earth',
+  'settings.auroraActivity': 'Aurora activity',
+  'settings.auroraActivityHint':
+    'How far the ovals reach toward the equator. Quiet keeps them narrow and mostly green; active widens them and strengthens the crimson tops.',
+  'settings.auroraVariation': 'Belt variation',
+  'settings.auroraVariationHint':
+    'How strongly multi-octave waves travelling along each belt bend its path and pulse its brightness over time. 0% is a calm, nearly steady belt; 100% gives strong bends, widening patches, bright/dark surges and ragged curtain tops.',
+  'settings.auroraView': 'Fly to the auroras',
+  'settings.auroraSoloOnly': 'Turn on Solo Earth mode to see the auroras.',
   'settings.scaleSection': 'Scale, layers and camera',
   'settings.scaleSectionHint': 'also on the left on bigger screens',
   'settings.explore': 'Explore',

@@ -52,6 +52,19 @@ unavailable the app automatically switches to a polished 2D orrery with the same
   the Moon and every other world are unmounted and their textures released, so nothing else
   costs anything while you study Earth. The camera orbits the globe and zooms down to its
   surface — mountains included — but can never pass inside it.
+- In Solo Earth mode, switch on **Aurora Borealis & Australis** in Settings → Earth focus
+  (off by default) and the northern and southern auroras shimmer over the north and south
+  geomagnetic ovals as a soft, volumetric aurora — a ray-marched density medium with irregular
+  folded green curtains, crimson ray tops, drifting ray bundles, breaking strands and seeded
+  substorm surges, visible only on the night side. **Aurora activity** widens the ovals and
+  strengthens the midnight bulge; **Belt variation** controls how strongly multi-octave waves
+  travelling along each belt bend its path and pulse its width, brightness and ragged curtain
+  tops over time (0% is calm, 60% is the default, 100% is the strongest variation); and
+  **Fly to the auroras** frames both hemispheres in one balanced night-side view.
+  The aurora volume sits inside the atmosphere's rim and haze shells and is rendered before
+  them, so the air visibly wraps around the curtains; while auroras are shown, the atmosphere
+  opacity and night floor are softened automatically (configurable in `public/config.jsonc`)
+  so the envelope stays visible without washing out the belts.
 - Hover anything for a subtle highlight, a name label and a pointer cursor.
 - Turn on Earth's **World map** — from the Earth panel, the Layers list, or with `G` — to
   overlay real national and regional borders, capitals and major cities. The lines are
@@ -176,6 +189,14 @@ the science.
   family fits beside its planet, the lighting falloff (the Sun's light does not fade with distance, so
   distant planets stay readable) and the spacecraft, which is a friendly arcade model rather than a
   real trajectory.
+- **Illustrative:** the auroras are a physically motivated visualisation rather than a
+  forecast or a reproduction of live space weather. The two ovals sit around a tilted
+  geomagnetic dipole, are gated to the night side and use the characteristic oxygen-green
+  lower border and red upper emission, but the curtains are a procedural volumetric visualisation
+  (there is no magnetohydrodynamic simulation behind them), and their brightness and activity
+  follow the viewer's slider rather than a real geomagnetic index. Solo Earth presents the globe at an equinox
+  (axis upright and perpendicular to the sunlight) so both hemispheres have a night side to
+  show; the date and activity do not claim to reproduce a particular event.
 - **Hypothetical:** everything in *What If?* is clearly labelled as an educational simulation.
 
 ---
@@ -195,11 +216,12 @@ src/
               each map reaches the GPU) · buildQueue.ts (single-flight map builds)
               simulationClock.ts · spacecraftSim.ts · bodyRegistry.ts · audio.ts
               format.ts · input.ts · random.ts · webgl.ts · geo.ts (World-map
-              projection and geometry)
+              projection and geometry) · aurora.ts (geomagnetic frame and aurora
+              policy)
   hooks/      useSimulationTime · useMissionReadout · useAssetPreloader
               useKeyboardControls
   components/
-    3d/       Sun · Planet · Moon · Rings · Atmosphere · NightLights · Orbit
+    3d/       Sun · Planet · Moon · Rings · Atmosphere · Aurora · Clouds · NightLights · Orbit
               AsteroidBelt · Comet · Spacecraft · StarField · PlanetLabel
               EarthMap (the World-map overlay) · CameraController · TourDirector
               PostProcessing · Timekeeper · SolarSystem

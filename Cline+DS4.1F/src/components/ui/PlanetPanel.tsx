@@ -31,6 +31,8 @@ export function PlanetPanel() {
   const discoveries = useSimulationStore((state) => state.discoveries)
   const earthAtmosphereOpacity = useSimulationStore((state) => state.earthAtmosphereOpacity)
   const setEarthAtmosphereOpacity = useSimulationStore((state) => state.setEarthAtmosphereOpacity)
+  const soloEarth = useSimulationStore((state) => state.soloEarth)
+  const showAurora = useSimulationStore((state) => state.showAurora)
   const earthCloudOpacity = useSimulationStore((state) => state.earthCloudOpacity)
   const setEarthCloudOpacity = useSimulationStore((state) => state.setEarthCloudOpacity)
   const earthCloudDynamics = useSimulationStore((state) => state.earthCloudDynamics)
@@ -185,6 +187,11 @@ export function PlanetPanel() {
                   format={(value) => `${Math.round(value * 100)}%`}
                   hint={t('planet.atmosphereHazeHint')}
                 />
+                {soloEarth && showAurora ? (
+                  <p className="px-2 pb-2 text-[0.68rem] leading-relaxed text-mist/80">
+                    {t('planet.atmosphereAuroraHint')}
+                  </p>
+                ) : null}
               </div>
             </div>
           ) : null}
